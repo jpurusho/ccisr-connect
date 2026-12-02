@@ -5,9 +5,9 @@ import Link from "next/link"
 
 // Version check banner
 console.log('🎄 CCISR Connect Dashboard Loading...')
-console.log('📦 Version: 1.90.6')
-console.log('✅ Christmas banner fix + composed_instance matching fix')
-console.log('🐛 Check: bannerImageUrl should load via event_type_id')
+console.log('📦 Version: 1.90.7')
+console.log('✅ Christmas banner fix + debugging composed_instance lookup')
+console.log('🐛 Check: Should see template loading logs below')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -1999,6 +1999,10 @@ export default function DashboardPage() {
       const customInstIds: Record<string, string> = {}
       const customSubjOvr: Record<string, string> = {}
       const loadedCustomStyles: Record<string, TemplateStyleSettings> = {}
+
+      console.log('🎄 [DEBUG] Loading custom templates...')
+      console.log('  Count:', customTmpls?.length)
+      console.log('  Names:', customTmpls?.map(t => t.name).join(', '))
 
       for (const ct of customTmpls ?? []) {
         const ctKey = `custom:${ct.id}`
