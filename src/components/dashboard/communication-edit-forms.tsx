@@ -946,6 +946,7 @@ export interface BaseFormData {
   headerSubtitle: string
   headerSubtitleColor?: string
   headerEmoji: string
+  bannerImageUrl?: string
   primaryColor: string
   footerVerse: string
   footerVerseBgColor?: string

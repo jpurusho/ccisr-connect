@@ -256,6 +256,7 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
     title: form.title || "Announcement",
     subtitle: form.subtitle || undefined,
     emoji: form.emoji || undefined,
+    bannerImageUrl: form.bannerImageUrl || undefined,
     bodyHtml: (rawBodyHtml ? pastelBoxHtml(rawBodyHtml, form.bodyBgColor, undefined, style.customPastels) : "") + smartHtml,
     flyerSections: (form.flyerSections ?? [])
       .filter((s) => s.imageUrl)
