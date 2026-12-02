@@ -2017,7 +2017,13 @@ export default function DashboardPage() {
         if (ct.style_settings) loadedCustomStyles[ct.id] = ct.style_settings as TemplateStyleSettings
 
         // Look for composed_instance by event_type_id if template has one, otherwise fall back to legacy key
+        console.log('🎄 [DEBUG] Looking up composed_instance for template:', ct.name)
+        console.log('  Template ID:', ct.id)
+        console.log('  Template event_type_id:', (ct as any).event_type_id)
+        console.log('  Trying key:', (ct as any).event_type_id || ctKey)
+        console.log('  Available keys in composedMap:', Object.keys(composedMap).slice(0, 5))
         const ci = (ct as any).event_type_id ? composedMap[(ct as any).event_type_id] : composedMap[ctKey]
+        console.log('  Found CI?', !!ci)
         if (ci) {
           const fd = ci.form_data as Record<string, unknown>
           console.log('🎄 [DEBUG] Loading custom form from composed_instance:', ct.id)
