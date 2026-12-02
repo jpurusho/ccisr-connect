@@ -31,6 +31,8 @@ async function fixEmoji() {
     .eq('name', 'Christmas Celebration')
     .single()
 
+  let draftToUpdate = draft
+
   if (fetchError || !draft) {
     console.error('❌ Draft not found:', fetchError?.message)
 
@@ -45,16 +47,20 @@ async function fixEmoji() {
 
     if (anyDraft) {
       console.log('Found draft:', anyDraft.name)
-      draft.id = anyDraft.id
-      draft.form_data = anyDraft.form_data
+      draftToUpdate = anyDraft
     } else {
       process.exit(1)
     }
   }
 
+  if (!draftToUpdate) {
+    console.error('❌ No draft found')
+    process.exit(1)
+  }
+
   // Update form_data to include the emoji
   const updatedFormData = {
-    ...(draft.form_data as any),
+    ...(draftToUpdate.form_data as any),
     emoji: '🎄',
     headerEmoji: '🎄',
     title: 'Christmas Celebration 2026 - Christ Church Of India, San Ramon',
@@ -67,7 +73,7 @@ async function fixEmoji() {
     .update({
       form_data: updatedFormData,
     })
-    .eq('id', draft.id)
+    .eq('id', draftToUpdate.id)
 
   if (updateError) {
     console.error('❌ Failed to update draft:', updateError.message)
