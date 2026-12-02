@@ -246,9 +246,9 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
   const style = buildStyleContext(styleSettings)
   const sz = style.sizes
   const bodyColor = form.bodyTextColor || "#374151"
+  const formAny = form as any
 
   // Use bodyHtml if present (rich HTML content), otherwise use body (plain text)
-  const formAny = form as any
   const rawBodyHtml = formAny.bodyHtml
     ? formAny.bodyHtml
     : (form.body ? `<p style="margin:0;font-size:${sz.body}px;line-height:1.6;white-space:pre-wrap;color:${bodyColor}">${form.body}</p>` : "")
@@ -270,7 +270,6 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
 
   // If bodyHtml is already present, use it directly (it's already styled HTML)
   // Otherwise wrap plain text body in pastelBox
-  const formAny = form as any
   const finalBodyHtml = formAny.bodyHtml
     ? formAny.bodyHtml + smartHtml
     : ((rawBodyHtml ? pastelBoxHtml(rawBodyHtml, form.bodyBgColor, undefined, style.customPastels) : "") + smartHtml)
