@@ -5,9 +5,9 @@ import Link from "next/link"
 
 // Version check banner
 console.log('🎄 CCISR Connect Dashboard Loading...')
-console.log('📦 Version: 1.90.5')
-console.log('✅ Christmas banner fix INCLUDED')
-console.log('🐛 Check: bannerImageUrl should load from form_data')
+console.log('📦 Version: 1.90.6')
+console.log('✅ Christmas banner fix + composed_instance matching fix')
+console.log('🐛 Check: bannerImageUrl should load via event_type_id')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
