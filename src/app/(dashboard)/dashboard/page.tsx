@@ -1991,7 +1991,7 @@ export default function DashboardPage() {
         .select("*")
         .eq("is_default", false)
         .order("name")
-        .returns<{ id: string; name: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; is_active?: boolean }[]>()
+        .returns<{ id: string; name: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; is_active?: boolean; event_type_id?: string | null }[]>()
       const customTmpls = (customTmplsRaw ?? []).filter((ct) => ct.is_active !== false)
 
       const dashCustom: DashboardCustomTemplate[] = []
