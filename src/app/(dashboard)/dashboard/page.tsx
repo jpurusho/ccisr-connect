@@ -5,9 +5,9 @@ import Link from "next/link"
 
 // Version check banner
 console.log('🎄 CCISR Connect Dashboard Loading...')
-console.log('📦 Version: 1.90.9')
-console.log('✅ bodyHtml renders directly without pastelBox wrapper')
-console.log('🐛 Custom styling preserved in rich HTML content')
+console.log('📦 Version: 1.91.0')
+console.log('✅ bodyHtml field extraction from database - FINAL FIX')
+console.log('🐛 Rich HTML content will now load AND render')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -231,6 +231,7 @@ interface CustomDashFormData extends BaseFormData {
   emoji: string
   bannerImageUrl?: string
   body: string
+  bodyHtml?: string
   bodyBgColor?: string
   bodyTextColor?: string
   flyerSections: FlyerSectionItem[]
@@ -2048,6 +2049,7 @@ export default function DashboardPage() {
             emoji: (fd.emoji as string) ?? (parsed.emoji as string) ?? "📋",
             bannerImageUrl: (fd.bannerImageUrl as string) || undefined,
             body: (fd.body as string) ?? (parsed.body as string) ?? "",
+            bodyHtml: (fd.bodyHtml as string) || undefined,
             bodyBgColor: (fd.bodyBgColor as string) || (parsed.bodyBgColor as string) || undefined,
             footerVerse: (fd.footerVerse as string) ?? (parsed.footerVerse as string) ?? "",
             footerVerseBgColor: (fd.footerVerseBgColor as string) || (parsed.footerVerseBgColor as string) || undefined,
