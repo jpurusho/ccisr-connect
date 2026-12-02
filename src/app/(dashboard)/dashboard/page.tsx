@@ -5,9 +5,9 @@ import Link from "next/link"
 
 // Version check banner
 console.log('🎄 CCISR Connect Dashboard Loading...')
-console.log('📦 Version: 1.90.7')
-console.log('✅ Christmas banner fix + debugging composed_instance lookup')
-console.log('🐛 Check: Should see template loading logs below')
+console.log('📦 Version: 1.90.8')
+console.log('✅ Support for bodyHtml in custom cards')
+console.log('🐛 Rich HTML content will now render properly')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -245,9 +245,12 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
   const style = buildStyleContext(styleSettings)
   const sz = style.sizes
   const bodyColor = form.bodyTextColor || "#374151"
-  const rawBodyHtml = form.body
-    ? `<p style="margin:0;font-size:${sz.body}px;line-height:1.6;white-space:pre-wrap;color:${bodyColor}">${form.body}</p>`
-    : ""
+
+  // Use bodyHtml if present (rich HTML content), otherwise use body (plain text)
+  const formAny = form as any
+  const rawBodyHtml = formAny.bodyHtml
+    ? formAny.bodyHtml
+    : (form.body ? `<p style="margin:0;font-size:${sz.body}px;line-height:1.6;white-space:pre-wrap;color:${bodyColor}">${form.body}</p>` : "")
 
   // If visual config has smart sections and context is available, render them
   let smartHtml = ""
