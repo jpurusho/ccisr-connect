@@ -5,9 +5,9 @@ import Link from "next/link"
 
 // Version check banner
 console.log('🎄 CCISR Connect Dashboard Loading...')
-console.log('📦 Version: 1.90.8')
-console.log('✅ Support for bodyHtml in custom cards')
-console.log('🐛 Rich HTML content will now render properly')
+console.log('📦 Version: 1.90.9')
+console.log('✅ bodyHtml renders directly without pastelBox wrapper')
+console.log('🐛 Custom styling preserved in rich HTML content')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -267,12 +267,19 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
     }
   }
 
+  // If bodyHtml is already present, use it directly (it's already styled HTML)
+  // Otherwise wrap plain text body in pastelBox
+  const formAny = form as any
+  const finalBodyHtml = formAny.bodyHtml
+    ? formAny.bodyHtml + smartHtml
+    : ((rawBodyHtml ? pastelBoxHtml(rawBodyHtml, form.bodyBgColor, undefined, style.customPastels) : "") + smartHtml)
+
   const cardData = {
     title: form.title || "Announcement",
     subtitle: form.subtitle || undefined,
     emoji: form.emoji || undefined,
     bannerImageUrl: form.bannerImageUrl || undefined,
-    bodyHtml: (rawBodyHtml ? pastelBoxHtml(rawBodyHtml, form.bodyBgColor, undefined, style.customPastels) : "") + smartHtml,
+    bodyHtml: finalBodyHtml,
     flyerSections: (form.flyerSections ?? [])
       .filter((s) => s.imageUrl)
       .map((s) => ({
