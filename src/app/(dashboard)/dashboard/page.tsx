@@ -223,6 +223,7 @@ interface CustomDashFormData extends BaseFormData {
   title: string
   subtitle: string
   emoji: string
+  bannerImageUrl?: string
   body: string
   bodyBgColor?: string
   bodyTextColor?: string
@@ -230,6 +231,11 @@ interface CustomDashFormData extends BaseFormData {
 }
 
 function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: TemplateStyleSettings, visualConfig?: VisualConfig | null, ctx?: SmartSectionContext | null): string {
+  console.log('🎄 [DEBUG] buildCustomDashPreview called')
+  console.log('  Form title:', form.title)
+  console.log('  Form bannerImageUrl:', form.bannerImageUrl)
+  console.log('  Form emoji:', form.emoji)
+
   const style = buildStyleContext(styleSettings)
   const sz = style.sizes
   const bodyColor = form.bodyTextColor || "#374151"
@@ -252,7 +258,7 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
     }
   }
 
-  return buildCustomCard({
+  const cardData = {
     title: form.title || "Announcement",
     subtitle: form.subtitle || undefined,
     emoji: form.emoji || undefined,
@@ -267,13 +273,25 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
         resourceLinks: s.resourceLinks.filter((l) => l.url),
       })),
     ...extractCommonCardData(form),
-  }, style)
+  }
+
+  console.log('  Card data bannerImageUrl:', cardData.bannerImageUrl)
+  console.log('  Calling buildCustomCard...')
+
+  const html = buildCustomCard(cardData, style)
+
+  console.log('  HTML length:', html.length)
+  console.log('  Has <img> tag:', html.includes('<img'))
+  console.log('  Has banner URL:', html.includes('christmas-celebration'))
+
+  return html
 }
 
 const EMPTY_CUSTOM_FORM: CustomDashFormData = {
   title: "",
   subtitle: "",
   emoji: "📋",
+  bannerImageUrl: undefined,
   body: "",
   bodyBgColor: undefined,
   flyerSections: [],
@@ -1995,10 +2013,13 @@ export default function DashboardPage() {
         const ci = composedMap[ctKey]
         if (ci) {
           const fd = ci.form_data as Record<string, unknown>
+          console.log('🎄 [DEBUG] Loading custom form from composed_instance:', ct.id)
+          console.log('  bannerImageUrl in DB:', fd.bannerImageUrl)
           customFormInit[ct.id] = {
             title: (fd.title as string) ?? (parsed.title as string) ?? ct.name,
             subtitle: (fd.subtitle as string) ?? (parsed.subtitle as string) ?? "",
             emoji: (fd.emoji as string) ?? (parsed.emoji as string) ?? "📋",
+            bannerImageUrl: (fd.bannerImageUrl as string) || undefined,
             body: (fd.body as string) ?? (parsed.body as string) ?? "",
             bodyBgColor: (fd.bodyBgColor as string) || (parsed.bodyBgColor as string) || undefined,
             footerVerse: (fd.footerVerse as string) ?? (parsed.footerVerse as string) ?? "",
@@ -2013,6 +2034,7 @@ export default function DashboardPage() {
             customSections: ((fd.customSections as BaseFormData["customSections"])?.length ? (fd.customSections as BaseFormData["customSections"]) : (parsed.customSections as BaseFormData["customSections"])) ?? [],
             flyerSections: ((fd.flyerSections as FlyerSectionItem[])?.length ? (fd.flyerSections as FlyerSectionItem[]) : (parsed.flyerSections as FlyerSectionItem[])) ?? [],
           }
+          console.log('  bannerImageUrl in form:', customFormInit[ct.id].bannerImageUrl)
           customInstIds[ct.id] = ci.id
           if (ci.subject) customSubjOvr[ct.id] = ci.subject
         } else {

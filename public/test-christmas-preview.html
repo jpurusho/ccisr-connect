@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Christmas Email Preview Test</title>
+    <style>
+        body {
+            background: #f5f5f5;
+            padding: 20px;
+            font-family: system-ui, sans-serif;
+        }
+        .wrapper {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #1a4d2e;
+        }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <h1>🎄 Christmas Email Preview Test</h1>
+        <p style="text-align: center; color: #666;">
+            This is what your email will look like. If you see the banner image, the fix worked!
+        </p>
+        <div id="preview"></div>
+    </div>
+    <script>
+        // Fetch the actual preview from the API
+        fetch('/api/cards/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: 'custom',
+                data: {
+                    title: 'Christmas Celebration 2026 - Christ Church Of India, San Ramon',
+                    subtitle: 'December 5th at 5 PM',
+                    emoji: '🎄',
+                    bannerImageUrl: 'https://jllqfhwuwoeuavaeoiie.supabase.co/storage/v1/object/public/card-images/flyers/christmas-celebration-2026.png',
+                    bodyHtml: '<p>Program details here...</p>',
+                    message: 'Join us for a wonderful evening!',
+                    primaryColor: '#1a4d2e'
+                }
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('preview').innerHTML = data.html
+        })
+        .catch(err => {
+            document.getElementById('preview').innerHTML = '<p style="color: red;">Error loading preview. Using static HTML...</p>'
+        })
+    </script>
+</body>
+</html>
