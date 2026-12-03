@@ -114,7 +114,7 @@ async function createCarolService() {
 <div style="margin-bottom: 20px;">
   <p><strong>📅 Service Details:</strong></p>
   <ul style="line-height: 1.8;">
-    <li><strong>Date:</strong> Saturday, December 20th, 2026</li>
+    <li><strong>Date:</strong> Sunday, December 20th, 2026</li>
     <li><strong>What:</strong> Christmas Carol Service</li>
     <li><strong>Opportunity:</strong> Families can sign up to perform special songs</li>
     <li><strong>Format:</strong> Individual families or groups welcome</li>
@@ -218,7 +218,7 @@ async function createCarolService() {
 <div style="margin-bottom: 20px;">
   <p><strong>📅 Service Details:</strong></p>
   <ul style="line-height: 1.8;">
-    <li><strong>Date:</strong> Saturday, December 20th, 2026</li>
+    <li><strong>Date:</strong> Sunday, December 20th, 2026</li>
     <li><strong>What:</strong> Christmas Carol Service</li>
     <li><strong>Opportunity:</strong> Families can sign up to perform special songs</li>
     <li><strong>Format:</strong> Individual families or groups welcome</li>
