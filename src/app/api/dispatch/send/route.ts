@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Also check google_group_email on the mailing list
+    // Also check google_group_email on the mailing list (but skip if already in TO/CC/BCC)
     const { data: mlData } = await supabase
       .from("mailing_lists")
       .select("google_group_email")
@@ -141,7 +141,14 @@ export async function POST(req: NextRequest) {
         .split(",")
         .map((e: string) => e.trim())
         .filter(Boolean)
-      recipients.to.push(...groupEmails)
+
+      // Only add if not already in recipients (avoid duplicates between google_group_email and mailing_list_members)
+      const allExisting = [...recipients.to, ...recipients.cc, ...recipients.bcc]
+      for (const email of groupEmails) {
+        if (!allExisting.includes(email)) {
+          recipients.to.push(email)
+        }
+      }
     }
   }
 
