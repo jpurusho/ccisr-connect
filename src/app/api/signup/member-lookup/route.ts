@@ -65,13 +65,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ results: [] })
   }
 
-  // Search members — return minimal data only
-  const { data: members } = await supabase
+  // Search members by name or phone — return minimal data only
+  const searchQuery = query.trim()
+  const digitsOnly = searchQuery.replace(/\D/g, "")
+
+  // Search by name OR phone (if query contains digits)
+  let membersQuery = supabase
     .from("members")
     .select("id, full_name, cell_phone, family_id")
     .eq("is_active", true)
-    .ilike("full_name", `%${query.trim()}%`)
-    .limit(5)
+
+  if (digitsOnly.length >= 3) {
+    // Search by phone if query has digits
+    membersQuery = membersQuery.or(`full_name.ilike.%${searchQuery}%,cell_phone.ilike.%${digitsOnly}%`)
+  } else {
+    // Search by name only
+    membersQuery = membersQuery.ilike("full_name", `%${searchQuery}%`)
+  }
+
+  const { data: members } = await membersQuery.limit(5)
 
   if (!members || members.length === 0) {
     return NextResponse.json({ results: [] })
