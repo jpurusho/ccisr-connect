@@ -1952,6 +1952,14 @@ function ResponseRow({ data, fields, colors, removing, canRemove, onRemove }: { 
   const numberFields = fields.filter((f) => f.type === "number")
   const attendees = numberFields.map((f) => ({ label: f.label, value: data[f.id] as number })).filter((a) => a.value > 0)
 
+  // Extract other relevant fields (text/select that aren't the name field)
+  const otherFields = fields.filter((f) =>
+    (f.type === "text" || f.type === "select") &&
+    f.id !== nameField?.id &&
+    f.id !== "email" && // Don't show email
+    data[f.id] // Only if has value
+  )
+
   return (
     <div className="rounded-lg border px-4 py-3" style={{ borderColor: colors.border, backgroundColor: colors.bgLight }}>
       <div className="flex items-center justify-between gap-2">
@@ -1980,7 +1988,7 @@ function ResponseRow({ data, fields, colors, removing, canRemove, onRemove }: { 
           )}
         </div>
       </div>
-      {(claimedItems?.length || addrStr || phone || notes) && (
+      {(claimedItems?.length || otherFields.length > 0 || addrStr || phone || notes) && (
         <div className="mt-1.5 space-y-0.5">
           {claimedItems && claimedItems.length > 0 && (
             <p className="text-xs font-medium" style={{ color: colors.primary }}>
@@ -1999,6 +2007,21 @@ function ResponseRow({ data, fields, colors, removing, canRemove, onRemove }: { 
                 return count > 1 ? `${label} (×${count})` : label
               }).join(", ")}
             </p>
+          )}
+          {otherFields.length > 0 && (
+            <div className="text-xs space-y-0.5">
+              {otherFields.map((f) => {
+                const val = data[f.id]
+                const displayVal = f.type === "select" && "options" in f
+                  ? (f as { options: { value: string; label: string }[] }).options.find((o) => o.value === val)?.label || val
+                  : val
+                return (
+                  <p key={f.id} style={{ color: colors.textDark }}>
+                    <span className="font-medium">{f.label}:</span> {displayVal as string}
+                  </p>
+                )
+              })}
+            </div>
           )}
           {notes && <p className="text-xs italic text-gray-600">Note: {notes}</p>}
           {addrStr && <p className="text-xs" style={{ color: colors.textLight }}>{addrStr}</p>}
