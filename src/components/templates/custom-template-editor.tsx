@@ -51,6 +51,7 @@ export function CustomTemplateEditor({
     emoji: "📋",
     primaryColor: "",
     body: "",
+    bodyHtml: "",
     bodyBgColor: undefined,
     bodyTextColor: undefined,
     headerTitleColor: undefined,
@@ -238,7 +239,7 @@ export function CustomTemplateEditor({
         onChange={setStyleSettings}
       />
 
-      <Field label="Message Body" htmlFor="nc-body">
+      <Field label="Message Body" htmlFor="nc-body" hint="Plain text content">
         <Textarea
           id="nc-body"
           value={(data.body as string) || ""}
@@ -264,6 +265,23 @@ export function CustomTemplateEditor({
             label="Text"
           />
         </div>
+      </Field>
+
+      <Field
+        label="Rich HTML Body (Advanced)"
+        htmlFor="nc-bodyhtml"
+        hint="⚠️ If present, this HTML takes precedence over plain text body. Use for templates with complex styling."
+      >
+        <Textarea
+          id="nc-bodyhtml"
+          value={(data.bodyHtml as string) || ""}
+          onChange={(e) => setData({ ...data, bodyHtml: e.target.value })}
+          className="min-h-32 font-mono text-sm"
+          placeholder="<div>Rich HTML content...</div>"
+        />
+        <p className="text-xs text-muted-foreground mt-1">
+          💡 Raw HTML with inline styles. Created by scripts like create-christmas-carol-service.ts
+        </p>
       </Field>
 
       <Field label="Footer Verse" htmlFor="nc-foot">
