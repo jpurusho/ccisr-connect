@@ -2085,7 +2085,7 @@ export default function DashboardPage() {
 
       const customCommOpts: Record<string, { mailingListId: string; smtpConfigId: string; additionalRecipients: string }> = {}
       for (const ct of dashCustom) {
-        const ci = composedMap[`custom:${ct.id}`]
+        const ci = composedMapByTemplateType[`custom:${ct.id}`]
         customCommOpts[ct.id] = {
           mailingListId: ci?.mailing_list_id || "",
           smtpConfigId: ci?.smtp_config_id || "",
