@@ -183,7 +183,7 @@ export default function PublicSignupPage() {
           state: parts[2] || "",
           zip: parts[3] || "",
         }
-      } else if (field.type === "phone" && member.phone) {
+      } else if ((field.type === "phone" || field.type === "tel") && member.phone) {
         updated[field.id] = member.phone
       } else if (field.type === "email" && member.email) {
         updated[field.id] = member.email
