@@ -40,6 +40,7 @@ interface MemberResult {
   address?: string
   addressParts?: { street: string; city: string; state: string; zip: string }
   phone?: string
+  email?: string
 }
 
 interface ResponseEntry {
@@ -184,6 +185,8 @@ export default function PublicSignupPage() {
         }
       } else if (field.type === "phone" && member.phone) {
         updated[field.id] = member.phone
+      } else if (field.type === "email" && member.email) {
+        updated[field.id] = member.email
       }
     }
     updated._memberId = member.id

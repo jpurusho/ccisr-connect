@@ -69,21 +69,35 @@ export async function POST(req: NextRequest) {
   const searchQuery = query.trim()
   const digitsOnly = searchQuery.replace(/\D/g, "")
 
-  // Search by name OR phone (if query contains digits)
-  let membersQuery = supabase
-    .from("members")
-    .select("id, full_name, cell_phone, family_id")
-    .eq("is_active", true)
+  let members: any[] = []
 
   if (digitsOnly.length >= 3) {
-    // Search by phone if query has digits
-    membersQuery = membersQuery.or(`full_name.ilike.%${searchQuery}%,cell_phone.ilike.%${digitsOnly}%`)
-  } else {
-    // Search by name only
-    membersQuery = membersQuery.ilike("full_name", `%${searchQuery}%`)
-  }
+    // For phone search: fetch more results and filter in JS (since phones have formatting)
+    const { data: allMembers } = await supabase
+      .from("members")
+      .select("id, full_name, cell_phone, email, family_id")
+      .eq("is_active", true)
+      .not("cell_phone", "is", null)
+      .limit(50) // Get more to filter
 
-  const { data: members } = await membersQuery.limit(5)
+    // Filter by matching digits only
+    members = (allMembers || []).filter(m => {
+      const phoneDigits = (m.cell_phone || "").replace(/\D/g, "")
+      const nameMatch = m.full_name.toLowerCase().includes(searchQuery.toLowerCase())
+      const phoneMatch = phoneDigits.includes(digitsOnly)
+      return nameMatch || phoneMatch
+    }).slice(0, 5) // Take top 5
+  } else {
+    // Name-only search
+    const { data: nameMembers } = await supabase
+      .from("members")
+      .select("id, full_name, cell_phone, email, family_id")
+      .eq("is_active", true)
+      .ilike("full_name", `%${searchQuery}%`)
+      .limit(5)
+
+    members = nameMembers || []
+  }
 
   if (!members || members.length === 0) {
     return NextResponse.json({ results: [] })
@@ -114,6 +128,7 @@ export async function POST(req: NextRequest) {
       address: addr ? [addr.street, addr.city, addr.state, addr.zip].filter(Boolean).join(", ") : undefined,
       addressParts: addr ? { street: addr.street || "", city: addr.city || "", state: addr.state || "", zip: addr.zip || "" } : undefined,
       phone: m.cell_phone || undefined,
+      email: m.email || undefined, // Include email for auto-fill
     }
   })
 
