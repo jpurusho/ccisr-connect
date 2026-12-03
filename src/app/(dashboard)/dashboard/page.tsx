@@ -2,6 +2,12 @@
 
 import { useEffect, useState, useMemo, useCallback } from "react"
 import Link from "next/link"
+
+// Version check banner
+console.log('🎄 CCISR Connect Dashboard Loading...')
+console.log('📦 Version: 1.91.0')
+console.log('✅ bodyHtml field extraction from database - FINAL FIX')
+console.log('🐛 Rich HTML content will now load AND render')
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -232,6 +238,10 @@ interface CustomDashFormData extends BaseFormData {
 }
 
 function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: TemplateStyleSettings, visualConfig?: VisualConfig | null, ctx?: SmartSectionContext | null): string {
+  console.log('🎄 [DEBUG] buildCustomDashPreview called')
+  console.log('  Form title:', form.title)
+  console.log('  Form bannerImageUrl:', form.bannerImageUrl)
+  console.log('  Form emoji:', form.emoji)
 
   const style = buildStyleContext(styleSettings)
   const sz = style.sizes
@@ -281,9 +291,14 @@ function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: Templa
     ...extractCommonCardData(form),
   }
 
+  console.log('  Card data bannerImageUrl:', cardData.bannerImageUrl)
+  console.log('  Calling buildCustomCard...')
 
   const html = buildCustomCard(cardData, style)
 
+  console.log('  HTML length:', html.length)
+  console.log('  Has <img> tag:', html.includes('<img'))
+  console.log('  Has banner URL:', html.includes('christmas-celebration'))
 
   return html
 }
@@ -1285,6 +1300,7 @@ export default function DashboardPage() {
       const bsDate = bsCancelled ? null : bsRawDate
 
       const bsCommon = extractCommonFields(bsDef)
+      console.log("🟡 bsCommon extracted - primaryColor:", bsCommon.primaryColor, "from template bsDef.primaryColor:", bsDef.primaryColor)
       if (bsCommon.resourceLinks.length === 0) {
         const def = bsDef as Record<string, unknown>
         const url = (def.resourceLinkUrl as string) ?? ""
@@ -1352,6 +1368,7 @@ export default function DashboardPage() {
       // NOW load draft if it exists (for style/content, not host data)
       if (hasBsDraft) {
         const fd = composedMapByTemplateType["bible_study"].form_data as Record<string, unknown>
+        console.log("🔴 LOADING DRAFT FROM DB - fd.primaryColor:", fd.primaryColor, "bsCommon.primaryColor:", bsCommon.primaryColor)
         setBibleStudyForm({
           // Spread template defaults first (fallback values)
           ...bsCommon,
@@ -1993,6 +2010,9 @@ export default function DashboardPage() {
       const customSubjOvr: Record<string, string> = {}
       const loadedCustomStyles: Record<string, TemplateStyleSettings> = {}
 
+      console.log('🎄 [DEBUG] Loading custom templates...')
+      console.log('  Count:', customTmpls?.length)
+      console.log('  Names:', customTmpls?.map(t => t.name).join(', '))
 
       for (const ct of customTmpls ?? []) {
         const ctKey = `custom:${ct.id}`
@@ -2011,9 +2031,17 @@ export default function DashboardPage() {
         if (ct.style_settings) loadedCustomStyles[ct.id] = ct.style_settings as TemplateStyleSettings
 
         // Look for composed_instance by event_type_id if template has one, otherwise fall back to legacy key
+        console.log('🎄 [DEBUG] Looking up composed_instance for template:', ct.name)
+        console.log('  Template ID:', ct.id)
+        console.log('  Template event_type_id:', (ct as any).event_type_id)
+        console.log('  Trying key:', (ct as any).event_type_id || ctKey)
+        console.log('  Available keys in composedMap:', Object.keys(composedMap).slice(0, 5))
         const ci = (ct as any).event_type_id ? composedMap[(ct as any).event_type_id] : composedMap[ctKey]
+        console.log('  Found CI?', !!ci)
         if (ci) {
           const fd = ci.form_data as Record<string, unknown>
+          console.log('🎄 [DEBUG] Loading custom form from composed_instance:', ct.id)
+          console.log('  bannerImageUrl in DB:', fd.bannerImageUrl)
           customFormInit[ct.id] = {
             title: (fd.title as string) ?? (parsed.title as string) ?? ct.name,
             subtitle: (fd.subtitle as string) ?? (parsed.subtitle as string) ?? "",
@@ -2034,6 +2062,7 @@ export default function DashboardPage() {
             customSections: ((fd.customSections as BaseFormData["customSections"])?.length ? (fd.customSections as BaseFormData["customSections"]) : (parsed.customSections as BaseFormData["customSections"])) ?? [],
             flyerSections: ((fd.flyerSections as FlyerSectionItem[])?.length ? (fd.flyerSections as FlyerSectionItem[]) : (parsed.flyerSections as FlyerSectionItem[])) ?? [],
           }
+          console.log('  bannerImageUrl in form:', customFormInit[ct.id].bannerImageUrl)
           customInstIds[ct.id] = ci.id
           if (ci.subject) customSubjOvr[ct.id] = ci.subject
         } else {
@@ -2370,13 +2399,17 @@ export default function DashboardPage() {
   const bibleStudyPreview = useMemo(() => {
     // Don't generate preview until data is loaded
     if (loading) {
+      console.log("🔵 BIBLE STUDY PREVIEW SKIPPED - still loading")
       return null
     }
+    console.log("🔵 BIBLE STUDY PREVIEW REGENERATING")
+    console.log("📝 bibleStudyForm.primaryColor:", bibleStudyForm.primaryColor)
     const vars = makeEventVars(weekLabel, bibleStudyForm.date, bibleStudyForm.time, bibleStudyForm.topic || "")
     const cardTitle = bibleStudyForm.useSubjectAsTitle
       ? getSubject("bible_study")  // Use subject line
       : interp(bibleStudyForm.title, vars)  // Use manual title field
     const commonData = interpCommon(bibleStudyForm, vars)
+    console.log("📦 interpCommon returned primaryColor:", commonData.primaryColor)
     const cardData = {
       title: cardTitle,
       date: bibleStudyForm.date,
@@ -2388,7 +2421,9 @@ export default function DashboardPage() {
       phone: bibleStudyForm.phone || undefined,
       ...commonData,
     }
+    console.log("✅ Final cardData.primaryColor:", cardData.primaryColor)
     const result = buildBibleStudyCard(cardData, buildStyleContext(templateStyles.bible_study))
+    console.log("🎨 Built card, first 200 chars:", result.substring(0, 200))
     return result
   }, [bibleStudyForm, weekLabel, templateStyles, loading])
 
@@ -2522,6 +2557,7 @@ export default function DashboardPage() {
     const d = dispatches[templateType]
     if (d?.body_html && (d.status === "pending" || d.status === "previewed" || d.status === "approved" || d.status === "sending")) {
       // Only use dispatch HTML for queued/pending items (not yet sent, form isn't editable)
+      console.log("🟠 getPreview using DISPATCH HTML for", templateType, "status:", d.status)
       return d.body_html
     }
     let result: string | null = null
@@ -2536,6 +2572,7 @@ export default function DashboardPage() {
       case "shoebox_ministry": result = shoeboxMinistryPreview; break
       default:               result = null
     }
+    console.log("🟢 getPreview returning LIVE preview for", templateType, "first 200:", result?.substring(0, 200))
     return result
   }
 
@@ -2631,6 +2668,7 @@ export default function DashboardPage() {
       const baseSubject = getSubject(templateType)
 
       // DEBUG: Trace subject resolution
+      console.log('[SAVE DEBUG]', {
         eventTypeId,
         templateType,
         subjectOverride: subjectOverrides[eventTypeIdOrTemplateType],
@@ -2658,6 +2696,7 @@ export default function DashboardPage() {
       }
 
       const existingId = instanceIds[eventTypeIdOrTemplateType]
+      console.log('[SAVE] instanceIds:', instanceIds, 'existingId for', eventTypeIdOrTemplateType, '=', existingId)
       if (existingId) {
         const { error, data } = await supabase
           .from("composed_instances")
@@ -2670,6 +2709,7 @@ export default function DashboardPage() {
           console.error('[SAVE ERROR]', error)
         } else {
           // Verify the save actually worked
+          console.log('[SAVE SUCCESS] Returned from DB:', data)
           toast.success(`${templateName} draft saved`)
           snapshotForm(eventTypeIdOrTemplateType)
           logAudit("composed_instance_updated", "composed_instances", existingId, { name: templateName, type: eventTypeIdOrTemplateType, weekStart })
