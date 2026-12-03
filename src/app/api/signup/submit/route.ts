@@ -101,10 +101,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Extract _memberId before validation (it's not a form field)
+  const memberId = (data._memberId as string) || null
+  const { _memberId, ...dataWithoutMemberId } = data
+
   // Validate data against form's field schema
   const fields = form.fields as SignupFieldConfig[]
   const schema = buildFormSchema(fields)
-  const sanitized = sanitizeFormData(data)
+  const sanitized = sanitizeFormData(dataWithoutMemberId)
   const result = schema.safeParse(sanitized)
 
   if (!result.success) {
@@ -228,8 +232,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Insert response — use validated data + preserve member ID
-  const memberId = (sanitized._memberId as string) || null
-  const validatedData = { ...result.data, _memberId: memberId ? memberId : undefined }
+  const validatedData = { ...result.data, _memberId: memberId || undefined }
   const { error: insertErr } = await supabase
     .from("signup_responses")
     .insert({
