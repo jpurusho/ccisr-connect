@@ -300,7 +300,7 @@ export function EmailEditorSheet({
             </Button>
           </fieldset>
 
-          <div className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
+          <div className="min-w-0 space-y-4 lg:sticky lg:top-16 lg:self-start">
             {sends.length > 0 && (
               <section className="space-y-2 rounded-lg border p-3">
                 <h3 className="text-sm font-semibold">Sends</h3>

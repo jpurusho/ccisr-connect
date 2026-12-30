@@ -41,11 +41,15 @@ export default function DashboardLayout({
           </div>
         </header>
 
-        <AppUserProvider>
-          <main id="main-content" className="flex-1 overflow-auto p-4 md:p-6 pb-20 lg:pb-6" tabIndex={-1}>
-            {children}
-          </main>
-        </AppUserProvider>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <AppUserProvider>
+            <main id="main-content" className="flex-1 overflow-auto p-4 md:p-6 pb-20 lg:pb-6" tabIndex={-1}>
+              {children}
+            </main>
+          </AppUserProvider>
+          {/* Forms and detail views open here, over the page but beside the menu */}
+          <div id="page-panel" />
+        </div>
 
         {/* Bottom navigation bar (mobile only) */}
         <BottomNav />

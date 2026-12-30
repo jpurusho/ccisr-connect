@@ -4,19 +4,24 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   LayoutDashboard,
+  Mail,
   CalendarDays,
   Users,
   Menu,
-  ClipboardList,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useSidebar } from "@/components/ui/sidebar"
 
 const navItems = [
   {
-    title: "Dashboard",
+    title: "This Week",
     href: "/dashboard",
     icon: LayoutDashboard,
+  },
+  {
+    title: "Emails",
+    href: "/emails",
+    icon: Mail,
   },
   {
     title: "Calendar",
@@ -27,11 +32,6 @@ const navItems = [
     title: "Members",
     href: "/members",
     icon: Users,
-  },
-  {
-    title: "Signups",
-    href: "/signups",
-    icon: ClipboardList,
   },
   {
     title: "More",
