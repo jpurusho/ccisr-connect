@@ -9,7 +9,6 @@ import { createClient } from "@/lib/supabase/client"
 import { statusLabel } from "@/lib/date-utils"
 import {
   Sheet,
-  SheetClose,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -533,7 +532,7 @@ export function EventDetailDialog({
           )}
         </SheetHeader>
 
-        <div className="space-y-3">
+        <div className="space-y-3 px-4">
           {/* Break message banner */}
           {event.isOnBreak && event.breakMessage && event.status !== "cancelled" && (
             <div className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm italic text-orange-800 dark:border-orange-800/40 dark:bg-orange-900/20 dark:text-orange-300">
@@ -670,7 +669,8 @@ export function EventDetailDialog({
           )}
         </div>
 
-        <SheetFooter className="flex-row flex-wrap gap-2">
+        {/* Directly under the details, not at the foot of the page */}
+        <SheetFooter className="mt-0 flex-row flex-wrap gap-2 border-t">
           {event.kind === "event" && event.eventId && (
             <>
               {event.status === "cancelled" && event.instanceId ? (
@@ -678,7 +678,6 @@ export function EventDetailDialog({
                   variant="outline"
                   size="sm"
                   onClick={() => onRestoreInstance?.(event)}
-                  className="sm:mr-auto"
                 >
                   <RotateCcw className="size-3.5" />
                   Restore
@@ -688,7 +687,7 @@ export function EventDetailDialog({
                   variant="destructive"
                   size="sm"
                   onClick={() => onDelete?.(event)}
-                  className="sm:mr-auto"
+                  className="order-last sm:ml-auto"
                 >
                   <Trash2 className="size-3.5" />
                   Delete
@@ -702,7 +701,7 @@ export function EventDetailDialog({
                   className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
                 >
                   <Ban className="size-3.5" />
-                  Cancel This Week
+                  {event.recurrenceRule ? "Cancel This Week" : "Cancel Event"}
                 </Button>
               )}
               {event.status !== "cancelled" && !templateRegistry.has(event.commType ?? "") && event.eventId && (
@@ -765,9 +764,6 @@ export function EventDetailDialog({
               View Email
             </Button>
           )}
-          <SheetClose render={<Button variant="outline" size="sm" />}>
-            Close
-          </SheetClose>
         </SheetFooter>
       </SheetContent>
     </Sheet>
