@@ -70,7 +70,7 @@ export function EmailContentFields({
 
       <div className="space-y-1.5">
         <Label htmlFor="em-footer">Footer verse</Label>
-        <Input
+        <Textarea
           id="em-footer"
           value={content.footerVerse}
           onChange={(e) => onChange({ footerVerse: e.target.value })}

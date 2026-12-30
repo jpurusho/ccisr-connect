@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { createEmailHref } from "@/lib/emails/event-details"
+import { templateRegistry } from "@/lib/template-registry"
 import Link from "next/link"
 import { format } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
@@ -483,7 +485,7 @@ export function EventDetailDialog({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent side="right" className="overflow-y-auto">
         <SheetHeader>
           <div className="flex items-center gap-2">
             {event.kind === "birthday" && (
@@ -703,17 +705,17 @@ export function EventDetailDialog({
                   Cancel This Week
                 </Button>
               )}
-              {event.status !== "cancelled" && !event.commType && event.eventTypeId && (
+              {event.status !== "cancelled" && !templateRegistry.has(event.commType ?? "") && event.eventId && (
                 <Button
                   variant="outline"
                   size="sm"
-                  render={<Link href={`/emails?${new URLSearchParams({ event: event.eventTypeId, date: format(event.date, "yyyy-MM-dd"), title: event.title })}`} />}
+                  render={<Link href={createEmailHref({ eventId: event.eventId, date: format(event.date, "yyyy-MM-dd") })} />}
                 >
                   <Mail className="size-3.5" />
                   Create email
                 </Button>
               )}
-              {event.status !== "cancelled" && event.commType && (
+              {event.status !== "cancelled" && templateRegistry.has(event.commType ?? "") && (
                 <Button
                   variant="outline"
                   size="sm"

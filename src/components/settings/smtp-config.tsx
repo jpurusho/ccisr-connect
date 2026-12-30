@@ -360,7 +360,7 @@ export function SmtpConfigPanel() {
       </Card>
 
       <Sheet open={dialogOpen} onOpenChange={setDialogOpen}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>
               {editingConfig ? "Edit SMTP Config" : "Add SMTP Account"}

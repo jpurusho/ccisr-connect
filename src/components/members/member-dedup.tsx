@@ -151,7 +151,7 @@ export function MemberDedupDialog({ open, onOpenChange, onSuccess }: MemberDedup
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+      <SheetContent side="right" className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <Merge className="size-5" />

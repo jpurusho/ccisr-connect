@@ -291,7 +291,7 @@ export function DatabaseStatsPanel() {
 
       {/* Schema sheet */}
       <Sheet open={!!schemaTable} onOpenChange={(open) => { if (!open) setSchemaTable(null) }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle className="font-mono text-sm">{schemaTable}</SheetTitle>
             <SheetDescription>

@@ -247,7 +247,7 @@ export default function HistoryPage() {
       </Card>
 
       <Sheet open={!!previewHtml} onOpenChange={() => setPreviewHtml(null)}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Email Preview</SheetTitle>
             <p className="text-sm text-muted-foreground">{previewSubject}</p>

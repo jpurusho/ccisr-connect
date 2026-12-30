@@ -65,12 +65,13 @@ export function VerseLookup({ onSelect }: VerseLookupProps) {
 
   return (
     <div className="mt-2 rounded-md border bg-muted/30 p-3 space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           value={reference}
           onChange={(e) => setReference(e.target.value)}
           placeholder="e.g., Hebrews 13:2 or John 3:16-17"
-          className="h-8 text-xs flex-1"
+          className="h-10 basis-full text-sm"
+          aria-label="Bible reference"
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), lookup())}
         />
         <Select value={translation} onValueChange={(v) => setTranslation(v ?? "esv")}>

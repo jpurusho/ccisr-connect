@@ -988,7 +988,7 @@ export default function TemplatesPage() {
       )}
 
       <Sheet open={previewing} onOpenChange={setPreviewing}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Preview</SheetTitle>
           </SheetHeader>

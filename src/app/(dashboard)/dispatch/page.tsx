@@ -813,7 +813,7 @@ export default function DispatchQueuePage() {
           if (!open) setPreviewItem(null)
         }}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Email Preview</SheetTitle>
             <SheetDescription>
@@ -930,7 +930,7 @@ export default function DispatchQueuePage() {
           if (!open) setRescheduleTarget(null)
         }}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Reschedule Dispatch</SheetTitle>
             <SheetDescription>

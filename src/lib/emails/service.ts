@@ -8,6 +8,7 @@ import type { TemplateStyleSettings } from "@/lib/email/card-builder"
 import type { VisualConfig } from "@/lib/email/visual-config-types"
 import type { SmartSectionContext } from "@/lib/email/smart-section-builder"
 import { buildEmailHtml, contentFromTemplate, type EmailContent } from "./content"
+import { eventKey, fillEventDetails, type EventDetails } from "./event-details"
 import { composeSubject, sendAtFor, type SendRecord } from "./schedule"
 
 export const EMAIL_PREFIX = "email:"
@@ -23,6 +24,8 @@ export interface EmailMeta {
   eventDate: string | null
   /** Reminder label per queued send, so subjects can be rebuilt after an edit. */
   labels: Record<string, string>
+  /** The calendar date this email was made for, if any. */
+  event?: { key: string; typeId: string; vars: Record<string, string> }
 }
 
 export interface Email {
@@ -89,11 +92,14 @@ export function newEmail(template?: EmailTemplate | null): Email {
  */
 export function applyTemplate(email: Email, template: EmailTemplate): Email {
   const fresh = newEmail(template)
+  const subject = fresh.subject || email.subject
+  const filled = email.meta.event
+    ? fillEventDetails(subject, fresh.content, email.meta.event.vars)
+    : { subject, content: fresh.content }
   return {
     ...email,
     name: email.name || fresh.name,
-    subject: fresh.subject || email.subject,
-    content: fresh.content,
+    ...filled,
     meta: {
       ...email.meta,
       templateId: fresh.meta.templateId,
@@ -103,13 +109,41 @@ export function applyTemplate(email: Email, template: EmailTemplate): Email {
   }
 }
 
+/**
+ * A new email for one date of a calendar event. Recipients and sender are
+ * carried over from the last email made for the same kind of event.
+ */
+export function newEventEmail(
+  template: EmailTemplate | null | undefined,
+  details: EventDetails,
+  previous?: Email
+): Email {
+  const email = newEmail(template)
+  const ownTitle = email.content.title && email.content.title !== template?.name
+  const content = { ...email.content, title: ownTitle ? email.content.title : details.title }
+  const filled = fillEventDetails(details.subject || email.subject || details.title, content, details.vars)
+  return {
+    ...email,
+    ...filled,
+    name: `${details.title} – ${details.vars.weekLabel}`,
+    meta: {
+      ...email.meta,
+      eventDate: details.date,
+      event: { key: eventKey(details.eventId, details.date), typeId: details.eventTypeId, vars: details.vars },
+    },
+    mailingListId: previous?.mailingListId ?? "",
+    smtpConfigId: previous?.smtpConfigId ?? "",
+    additionalRecipients: previous?.additionalRecipients ?? "",
+  }
+}
+
 /** A fresh, unsent copy of an earlier email. */
 export function duplicateEmail(source: Email): Email {
   return {
     ...source,
     id: crypto.randomUUID(),
     content: structuredClone(source.content),
-    meta: { ...source.meta, eventDate: null, labels: {} },
+    meta: { ...source.meta, eventDate: null, labels: {}, event: undefined },
     isActive: true,
     isNew: true,
     updatedAt: null,
@@ -146,6 +180,7 @@ function fromRow(row: EmailRow): Email {
       style: meta.style ?? {},
       eventDate: meta.eventDate ?? null,
       labels: meta.labels ?? {},
+      event: meta.event,
     },
     mailingListId: row.mailing_list_id ?? "",
     smtpConfigId: row.smtp_config_id ?? "",

@@ -1,3 +1,4 @@
+import { createEmailHref, fillEventDetails, loadEventDetails } from '../emails/event-details'
 import { describe, expect, it } from "vitest"
 import { fakeDb } from "@/test/fake-db"
 import { buildEmailHtml, contentFromTemplate } from "@/lib/emails/content"
@@ -12,7 +13,7 @@ import {
   scheduleSend,
   sendNow,
   type Email,
-  applyTemplate,
+  applyTemplate, newEventEmail, duplicateEmail as duplicateForEvent,
 } from "@/lib/emails/service"
 
 const template = {
@@ -175,5 +176,71 @@ describe('applyTemplate', () => {
     expect(result).toMatchObject({ id: draft.id, name: 'New Year', subject: 'You are invited', mailingListId: 'list-1' })
     expect(result.content).toMatchObject({ body: 'Join us', footerVerse: 'Psalm 100' })
     expect(result.meta).toMatchObject({ templateId: 't1', eventDate: '2027-01-01' })
+  })
+})
+
+describe('weekly emails from the calendar', () => {
+  const template = {
+    id: 't1',
+    name: 'Youth template',
+    subject_template: 'Youth Night {{date}}',
+    body_template: JSON.stringify({ body: 'Come along' }),
+    style_settings: null,
+  }
+  const seed = {
+    events: [{ id: 'e1', event_type_id: 'et1', title: 'Youth Night', default_time: '19:00:00', host_family_id: 'f1', host_until: null }],
+    event_types: [{ id: 'et1', default_template_id: 't1' }],
+    families: [{ id: 'f1', family_name: 'Doe' }],
+    addresses: [{ family_id: 'f1', full_address: '1 Main St', is_current: true }],
+    members: [],
+    event_instances: [] as Record<string, unknown>[],
+  }
+
+  it('fills in that date and keeps last time’s recipients', async () => {
+    const details = await loadEventDetails(fakeDb(seed), 'e1', '2027-01-08')
+    const previous = { ...newEmail(), mailingListId: 'list-1', smtpConfigId: 'smtp-1' }
+    const email = newEventEmail(template, details!, previous)
+
+    expect(email).toMatchObject({
+      name: 'Youth Night – January 8',
+      subject: 'Youth Night Friday, January 8',
+      mailingListId: 'list-1',
+      smtpConfigId: 'smtp-1',
+    })
+    expect(email.meta).toMatchObject({ eventDate: '2027-01-08', event: { key: 'e1:2027-01-08', typeId: 'et1' } })
+    expect(email.content.title).toBe('Youth Night')
+    // The subject places the date itself, so no extra box
+    expect(email.content.customSections).toEqual([])
+    expect(duplicateForEvent(email).meta.event).toBeUndefined()
+  })
+
+  it('uses the override for that date', async () => {
+    const db = fakeDb({
+      ...seed,
+      event_instances: [{ event_id: 'e1', instance_date: '2027-01-08', location_override: 'Church hall', instance_subject: 'Games night', host_family_id: null }],
+    })
+    const details = await loadEventDetails(db, 'e1', '2027-01-08')
+    expect(details).toMatchObject({ subject: 'Games night', vars: { location: 'Church hall', host: 'Doe' } })
+  })
+
+  it('adds a details box when the template has no placeholders, also after switching template', async () => {
+    const details = await loadEventDetails(fakeDb(seed), 'e1', '2027-01-08')
+    const email = newEventEmail({ ...template, subject_template: 'Youth Night' }, details!)
+    const switched = applyTemplate(email, { ...template, id: 't2', subject_template: '' })
+
+    for (const result of [email, switched]) {
+      expect(result.content.customSections?.[0].entries).toEqual(
+        expect.arrayContaining([{ label: 'Where', name: '1 Main St' }, { label: 'Host', name: 'Doe' }])
+      )
+    }
+  })
+
+  it('writes TBD where a template asks for something not yet set', () => {
+    const content = { ...newEmail().content, body: 'Host: {{host}}' }
+    expect(fillEventDetails('', content, { host: '' }).content.body).toBe('Host: TBD')
+  })
+
+  it('links to one date of one event', () => {
+    expect(createEmailHref({ eventId: 'e1', date: '2027-01-08' })).toBe('/emails?eventId=e1&date=2027-01-08')
   })
 })

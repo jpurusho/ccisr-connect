@@ -254,7 +254,11 @@ export const TEMPLATE_PLACEHOLDERS: Record<string, PlaceholderDef[]> = {
   ],
   custom: [
     { token: "{{weekLabel}}", description: "Week range", example: "Apr 26 – May 2" },
-    { token: "{{date}}", description: "Current date", example: "April 27, 2026" },
+    { token: "{{date}}", description: "Event date", example: "Friday, January 1" },
+    { token: "{{title}}", description: "Event name", example: "Youth Night" },
+    { token: "{{time}}", description: "Event time", example: "7:00 PM" },
+    { token: "{{location}}", description: "Where it is", example: "123 Main St" },
+    { token: "{{host}}", description: "Host", example: "John & Mary" },
   ],
 }
 

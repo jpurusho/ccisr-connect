@@ -194,7 +194,7 @@ export function EmailEditorSheet({
 
   return (
     <Sheet open onOpenChange={(open) => { if (!open) close() }}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-5xl">
+      <SheetContent side="right" wide className="overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{initial.isNew ? "New email" : email.name || "Email"}</SheetTitle>
           <SheetDescription>
@@ -204,7 +204,7 @@ export function EmailEditorSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="grid gap-6 px-4 pb-6 lg:grid-cols-2">
+        <div className="grid gap-8 px-4 pb-6 lg:grid-cols-2">
           <fieldset disabled={readOnly || busy !== null} className="min-w-0 space-y-6">
             <section className="space-y-4">
               <h3 className="text-sm font-semibold">1. What it says</h3>
@@ -300,7 +300,7 @@ export function EmailEditorSheet({
             </Button>
           </fieldset>
 
-          <div className="min-w-0 space-y-4">
+          <div className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
             {sends.length > 0 && (
               <section className="space-y-2 rounded-lg border p-3">
                 <h3 className="text-sm font-semibold">Sends</h3>

@@ -1,5 +1,8 @@
 "use client"
 
+import { listEmails } from "@/lib/emails/service"
+import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
+import { createEmailHref, CUSTOM_WEEKLY, eventKey } from "@/lib/emails/event-details"
 import { useEffect, useState, useMemo, useCallback } from "react"
 import Link from "next/link"
 
@@ -78,7 +81,6 @@ import {
   mapDispatchStatus,
 } from "@/lib/dashboard-types"
 import { templateRegistry } from "@/lib/template-registry"
-import { EMAIL_PREFIX } from "@/lib/emails/service"
 import { resolveSignupAutoFill, type SignupFieldMap, type AutoFillResult } from "@/lib/signup/auto-fill"
 import { getBreakStatus } from "@/lib/dashboard/break-utils"
 import { batchResolveHostFamilies } from "@/lib/queries/batch-host-families"
@@ -408,11 +410,14 @@ export default function DashboardPage() {
 
   // ---- Events this week that have no weekly card ----
   interface HappeningEvent {
-    eventTypeId: string
+    eventId: string
     title: string
     isoDate: string
     date: string
     time: string
+    /** Uses the user's own template as its weekly email. */
+    weekly: boolean
+    email?: { id: string; state: EmailState }
   }
   const [happening, setHappening] = useState<HappeningEvent[]>([])
 
@@ -1663,31 +1668,38 @@ export default function DashboardPage() {
         if (isEventOnBreak(evt.id, isoDate, breaksMap).isOnBreak) continue
 
         const time = inst?.instance_time ?? evt.default_time
+        const type = (eventTypesRes.data ?? []).find((t) => t.id === evt.event_type_id)
+        const weekly = type?.comm_type === CUSTOM_WEEKLY
+        if (weekly && (type.show_in_dashboard === false || type.is_active === false)) continue
+
         found.push({
-          eventTypeId: evt.event_type_id,
+          eventId: evt.id,
+          weekly,
           title: evt.title,
           isoDate,
           date: format(occDate, "EEEE, MMMM do"),
           time: time ? formatTime(time) : "",
         })
       }
+      // ---- One-off emails: status per event date, and sends still to come ----
+      const emails = await listEmails(supabase).catch(() => [])
+      const todayISO = format(new Date(), "yyyy-MM-dd")
+      for (const h of found) {
+        const made = emails.find((e) => e.isActive && e.meta.event?.key === eventKey(h.eventId, h.isoDate))
+        if (made) {
+          h.email = { id: made.id, state: emailState({ isActive: true, eventDate: made.meta.eventDate }, made.sends, todayISO) }
+        }
+      }
       found.sort((a, b) => a.isoDate.localeCompare(b.isoDate))
       setHappening(found)
-
-      // ---- Upcoming one-off emails (not tied to the week being viewed) ----
-      const { data: queuedEmails } = await supabase
-        .from("dispatch_queue")
-        .select("template_type, subject, scheduled_at")
-        .like("template_type", `${EMAIL_PREFIX}%`)
-        .in("status", ["pending", "previewed", "approved"])
-        .order("scheduled_at")
-        .returns<{ template_type: string; subject: string; scheduled_at: string }[]>()
-      const nextById = new Map<string, { id: string; name: string; nextSend: string }>()
-      for (const q of queuedEmails ?? []) {
-        const id = q.template_type.slice(EMAIL_PREFIX.length)
-        if (!nextById.has(id)) nextById.set(id, { id, name: q.subject, nextSend: q.scheduled_at })
-      }
-      setUpcomingEmails([...nextById.values()])
+      setUpcomingEmails(
+        emails
+          .flatMap((e) => {
+            const next = e.sends.find(isWaiting)?.scheduled_at
+            return next ? [{ id: e.id, name: e.name, nextSend: next }] : []
+          })
+          .sort((a, b) => a.nextSend.localeCompare(b.nextSend))
+      )
 
       // ---- Mailing lists + SMTP configs ----
       setMailingLists(mailingListsRes.data ?? [])
@@ -3331,7 +3343,7 @@ export default function DashboardPage() {
 
           {upcomingEmails.length > 0 && (
             <section className="space-y-2">
-              <h2 className="text-sm font-medium text-muted-foreground">Scheduled one-off emails</h2>
+              <h2 className="text-sm font-medium text-muted-foreground">Scheduled emails</h2>
               {upcomingEmails.map((e) => (
                 <Link key={e.id} href={`/emails?open=${e.id}`} className="flex min-h-[44px] items-center gap-3 rounded-xl border p-3 hover:shadow-sm">
                   <Mail className="size-4 shrink-0 text-muted-foreground" />
@@ -3342,23 +3354,27 @@ export default function DashboardPage() {
             </section>
           )}
 
-          {happening.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-sm font-medium text-muted-foreground">Also happening this week</h2>
-              {happening.map((h) => (
-                <div key={`${h.eventTypeId}:${h.title}:${h.isoDate}`} className="flex items-center gap-3 rounded-xl border border-dashed p-3">
+          {[
+            { heading: "Your weekly emails", rows: happening.filter((h) => h.weekly) },
+            { heading: "Also happening this week", rows: happening.filter((h) => !h.weekly) },
+          ].map(({ heading, rows }) => rows.length > 0 && (
+            <section key={heading} className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">{heading}</h2>
+              {rows.map((h) => (
+                <div key={`${h.eventId}:${h.isoDate}`} className="flex items-center gap-3 rounded-xl border border-dashed p-3">
                   <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{h.title}</span>
                     <span className="block text-xs text-muted-foreground">{h.date}{h.time ? ` at ${h.time}` : ""}</span>
                   </span>
-                  <Link href={`/emails?${new URLSearchParams({ event: h.eventTypeId, date: h.isoDate, title: h.title })}`}>
-                    <Button variant="outline" size="sm" className="min-h-[44px]">Create email</Button>
+                  {h.email && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium capitalize">{h.email.state}</span>}
+                  <Link href={h.email ? `/emails?open=${h.email.id}` : createEmailHref({ eventId: h.eventId, date: h.isoDate })}>
+                    <Button variant="outline" size="sm" className="min-h-[44px]">{h.email ? "Open" : "Create email"}</Button>
                   </Link>
                 </div>
               ))}
             </section>
-          )}
+          ))}
 
           {/* ── Settings links ── */}
           <div className="flex justify-end gap-2">
@@ -3509,7 +3525,7 @@ export default function DashboardPage() {
 
       {/* Sent email preview dialog */}
       <Sheet open={!!sentEmailPreview} onOpenChange={(open) => { if (!open) setSentEmailPreview(null) }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetContent side="right" className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>Sent Email</SheetTitle>
           </SheetHeader>

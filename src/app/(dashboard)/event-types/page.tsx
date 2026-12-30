@@ -28,6 +28,7 @@ import { IconPicker, getIconComponent, ICON_OPTIONS } from "@/components/ui/icon
 import { CustomSectionsEditor, type CustomSection } from "@/components/dashboard/communication-edit-forms"
 import type { SignupFieldMap, SignupFieldMapping } from "@/lib/signup/auto-fill"
 import type { SignupFieldConfig } from "@/lib/signup/field-registry"
+import { CUSTOM_WEEKLY } from "@/lib/emails/event-details"
 import { templateRegistry } from "@/lib/template-registry"
 
 interface TypeRow {
@@ -342,7 +343,7 @@ export default function EventTypesPage() {
 
       {/* Edit / Create Sheet */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent className="overflow-y-auto sm:max-w-lg">
+        <SheetContent className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>{editId ? "Edit Event Type" : "New Event Type"}</SheetTitle>
             <SheetDescription>
@@ -380,9 +381,49 @@ export default function EventTypesPage() {
               </div>
             </div>
 
-            {/* Template */}
+            {/* Weekly email: a built-in card or one of the user's own templates */}
             <div className="space-y-1.5">
-              <Label>Email template for these events</Label>
+              <Label htmlFor="et-weekly">Weekly email</Label>
+              <select
+                id="et-weekly"
+                className="w-full min-h-[44px] rounded-md border border-input bg-background px-3 text-sm"
+                value={formCommType === CUSTOM_WEEKLY ? `template:${formTemplateId}` : formCommType}
+                onChange={(e) => {
+                  const [kind, templateId] = e.target.value.split(":")
+                  if (templateId) {
+                    setFormCommType(CUSTOM_WEEKLY)
+                    setFormTemplateId(templateId)
+                  } else {
+                    if (formCommType === CUSTOM_WEEKLY) setFormTemplateId("")
+                    setFormCommType(kind)
+                  }
+                }}
+              >
+                <option value="">None</option>
+                <optgroup label="Built-in cards">
+                  {templateRegistry.getAll().map((t) => (
+                    <option key={t.type} value={t.type}>{t.label}</option>
+                  ))}
+                </optgroup>
+                {templates.length > 0 && (
+                  <optgroup label="Your templates">
+                    {templates.map((tp) => (
+                      <option key={tp.id} value={`template:${tp.id}`}>{tp.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {formCommType && formCommType !== CUSTOM_WEEKLY && !templateRegistry.has(formCommType) && (
+                  <option value={formCommType}>{formCommType}</option>
+                )}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                What This Week offers for these events. With your own template, the date, time, place and host are filled in from the Calendar.
+              </p>
+            </div>
+
+            {!formCommType && (
+                        <div className="space-y-1.5">
+              <Label>Template for “Create email” (optional)</Label>
               <Select value={formTemplateId || "none"} onValueChange={(v) => setFormTemplateId(v === "none" ? "" : (v ?? ""))}>
                 <SelectTrigger>
                   <SelectValue>
@@ -399,31 +440,10 @@ export default function EventTypesPage() {
                 </SelectContent>
               </Select>
             </div>
-
-            {/* Weekly card */}
-            <div className="space-y-1.5">
-              <Label htmlFor="et-weekly">Weekly card</Label>
-              <select
-                id="et-weekly"
-                className="w-full min-h-[44px] rounded-md border border-input bg-background px-3 text-sm"
-                value={formCommType}
-                onChange={(e) => setFormCommType(e.target.value)}
-              >
-                <option value="">None</option>
-                {templateRegistry.getAll().map((t) => (
-                  <option key={t.type} value={t.type}>{t.label}</option>
-                ))}
-                {formCommType && !templateRegistry.has(formCommType) && (
-                  <option value={formCommType}>{formCommType}</option>
-                )}
-              </select>
-              <p className="text-xs text-muted-foreground">
-                The built-in weekly reminder these events feed. Each can belong to one event type.
-              </p>
-            </div>
+            )}
 
             <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-              <Label htmlFor="et-show">Show weekly card on This Week</Label>
+              <Label htmlFor="et-show">Show on This Week</Label>
               <input id="et-show" type="checkbox" className="size-4" checked={formShowInDashboard} onChange={(e) => setFormShowInDashboard(e.target.checked)} />
             </div>
             <div className="space-y-1.5">

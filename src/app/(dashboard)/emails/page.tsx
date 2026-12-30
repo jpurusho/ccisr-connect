@@ -15,6 +15,7 @@ import {
   type SignupOption,
 } from "@/components/emails/email-editor-sheet"
 import { createClient } from "@/lib/supabase/client"
+import { eventKey, loadEventDetails } from "@/lib/emails/event-details"
 import { logAudit } from "@/lib/audit"
 import { getWeekDays } from "@/lib/dashboard-types"
 import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
@@ -22,6 +23,7 @@ import {
   duplicateEmail,
   listEmails,
   newEmail,
+  newEventEmail,
   removeEmail,
   type Email,
   type EmailTemplate,
@@ -111,7 +113,7 @@ export default function EmailsPage() {
     return { list, templates: tmpl.data ?? [] }
   }, [])
 
-  // Open from a link: ?new=1, ?open=<id>, or ?event=<eventTypeId>&date=<yyyy-MM-dd>&title=...
+  // Open from a link: ?new=1, ?open=<id>, or ?eventId=<id>&date=<yyyy-MM-dd>
   useEffect(() => {
     let cancelled = false
     async function init() {
@@ -120,23 +122,22 @@ export default function EmailsPage() {
         if (cancelled) return
         const params = new URLSearchParams(window.location.search)
         const open = list.find((e) => e.id === params.get("open"))
-        const eventTypeId = params.get("event")
+        const eventId = params.get("eventId")
+        const date = params.get("date")
         if (open) {
           setEditing(open)
-        } else if (eventTypeId) {
-          const { data: type } = await createClient()
-            .from("event_types")
-            .select("default_template_id")
-            .eq("id", eventTypeId)
-            .returns<{ default_template_id: string | null }[]>()
-            .single()
-          const draft = newEmail(templates.find((t) => t.id === type?.default_template_id))
-          const title = params.get("title") ?? ""
-          draft.name = title || draft.name
-          draft.subject = draft.subject || title
-          draft.content.title = draft.content.title || title
-          draft.meta.eventDate = params.get("date")
-          if (!cancelled) setEditing(draft)
+        } else if (eventId && date) {
+          // Already made an email for this date? Reopen it.
+          const existing = list.find((e) => e.isActive && e.meta.event?.key === eventKey(eventId, date))
+          if (existing) {
+            setEditing(existing)
+          } else {
+            const details = await loadEventDetails(createClient(), eventId, date)
+            if (!details) throw new Error("That event could not be found.")
+            const previous = list.find((e) => e.meta.event?.typeId === details.eventTypeId)
+            const template = templates.find((t) => t.id === details.templateId)
+            if (!cancelled) setEditing(newEventEmail(template, details, previous))
+          }
         } else if (params.get("new")) {
           setChoosing(true)
         }
@@ -249,7 +250,7 @@ export default function EmailsPage() {
       )}
 
       <Sheet open={choosing} onOpenChange={setChoosing}>
-        <SheetContent className="overflow-y-auto sm:max-w-md">
+        <SheetContent className="overflow-y-auto">
           <SheetHeader>
             <SheetTitle>New email</SheetTitle>
             <SheetDescription>Start blank, or from a saved template. Editing the email never changes the template.</SheetDescription>
