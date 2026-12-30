@@ -3,7 +3,7 @@
 import { listEmails } from "@/lib/emails/service"
 import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
 import { createEmailHref, CUSTOM_WEEKLY, eventKey } from "@/lib/emails/event-details"
-import { useEffect, useState, useMemo, useCallback } from "react"
+import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
 
 // Version check banner
@@ -50,20 +50,25 @@ import { getIconComponent } from "@/components/ui/icon-picker"
 import { createClient } from "@/lib/supabase/client"
 import { fetchWithCsrf } from "@/lib/client-csrf"
 import {
-  buildBirthdayCard,
-  buildAnniversaryCard,
-  buildBibleStudyCard,
-  buildWomensStudyCard,
-  buildPrayerMeetingCard,
-  buildBulletinCard,
-  buildShoeboxMinistryCard,
-  buildStyleContext,
   type BirthdayEntry,
   type AnniversaryEntry,
   type TemplateStyleSettings,
-  extractCommonCardData,
-  type BaseCardData,
 } from "@/lib/email/card-builder"
+import {
+  buildEventForm,
+  cardKind,
+  cardPreview,
+  cardSummary,
+  draftForCard,
+  eventForWeek,
+  fallbackSubject,
+  isEventKind,
+  noDateText,
+  pickHost,
+  refreshFromDefaults,
+  subjectVars,
+  type CardForm,
+} from "@/lib/dashboard/cards"
 import { toast } from "sonner"
 import {
   startOfWeek,
@@ -100,13 +105,9 @@ import {
   extractCommonFields,
   pickDefaultTemplates,
   draftOverrides,
-  type BibleStudyDefaults,
-  type WomensStudyDefaults,
-  type PrayerMeetingDefaults,
-  type BulletinDefaults,
   type CommonCardFields,
 } from "@/lib/template-defaults"
-import { interpolate, interp, makeBirthdayVars, makeAnniversaryVars, makeEventVars, makeBulletinVars } from "@/lib/interpolate"
+import { interpolate } from "@/lib/interpolate"
 import {
   BirthdayEditForm,
   AnniversaryEditForm,
@@ -231,6 +232,12 @@ interface StatCardConfig {
   href: string
 }
 
+const SHOEBOX = {
+  dueDate: "Sunday, November 15th",
+  onlineLink: "https://build-a-shoebox.samaritanspurse.org/view/3e945c78-8c3d-4d1d-99fc-62883ef061f1",
+  pdfPath: "https://drive.google.com/file/d/1msETWeHPTpBlrgEBBn_d4hZ1OuhdFIAV/view?usp=sharing",
+}
+
 // ── Skeleton ──────────────────────────────────────────────────────────────
 
 function CardSkeleton() {
@@ -283,10 +290,6 @@ export default function DashboardPage() {
   // Generate BUILTIN_TEMPLATES dynamically from loaded templates
   const BUILTIN_TEMPLATES = useMemo(() => loadedTemplates, [loadedTemplates])
 
-  const BUILTIN_LABEL: Record<string, string> = useMemo(
-    () => Object.fromEntries(BUILTIN_TEMPLATES.map((t) => [t.templateType, t.label])),
-    [BUILTIN_TEMPLATES]
-  )
   const [savedSubjectTemplates, setSavedSubjectTemplates] = useState<Record<string, string>>({})
   const [savedTemplateData, setSavedTemplateData] = useState<Record<string, Record<string, unknown>>>({})
   const [etIdToNames, setEtIdToNames] = useState<Record<string, string>>({})
@@ -307,113 +310,17 @@ export default function DashboardPage() {
   // ---- Dispatches (keyed by event_type.id) ----
   const [dispatches, setDispatches] = useState<Record<string, DispatchRecord | null>>({})
 
-  // ---- Form state for each communication ----
-  const [birthdayForm, setBirthdayForm] = useState<BirthdayFormData>({
-    weekLabel: "",
-    birthdays: [],
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-    resourceLinks: [],
-    customSections: [],
-  })
-  const [anniversaryForm, setAnniversaryForm] = useState<AnniversaryFormData>({
-    weekLabel: "",
-    anniversaries: [],
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-    resourceLinks: [],
-    customSections: [],
-  })
-  const [bibleStudyForm, setBibleStudyForm] = useState<BibleStudyFormData>({
-    title: "Bible Study This Friday",
-    date: "",
-    time: "7:30 PM",
-    topic: "Studying the Book of Acts",
-    hostNames: "TBD",
-    address: "TBD",
-    city: "",
-    phone: "",
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-    resourceLinks: [],
-    customSections: [],
-  })
-  const [womensStudyForm, setWomensStudyForm] = useState<WomensStudyFormData>({
-    title: "Women's Bible Study",
-    topic: "Building a Relationship with God",
-    date: "",
-    time: "7:00 PM",
-    zoomLink: "",
-    zoomMeetingId: "",
-    zoomPasscode: "",
-    location: "",
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-    resourceLinks: [],
-    customSections: [],
-  })
-  const [prayerMeetingForm, setPrayerMeetingForm] = useState<PrayerMeetingFormData>({
-    date: "",
-    time: "6:00 PM",
-    hostNames: "TBD",
-    address: "TBD",
-    city: "",
-    phone: "",
-    dinnerNote: "",
-    signupLink: "",
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-    resourceLinks: [],
-    customSections: [],
-  })
-  const [bulletinForm, setBulletinForm] = useState<BulletinFormData>({
-    weekLabel: "",
-    birthdays: [],
-    anniversaries: [],
-    helpers: [],
-    events: [],
-    resourceLinks: [],
-    customSections: [],
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-  })
-  const [shoeboxMinistryForm, setShoeboxMinistryForm] = useState<ShoeboxMinistryFormData>({
-    dueDate: "Sunday, November 15th",
-    onlineLink: "https://build-a-shoebox.samaritanspurse.org/view/3e945c78-8c3d-4d1d-99fc-62883ef061f1",
-    pdfPath: "https://drive.google.com/file/d/1msETWeHPTpBlrgEBBn_d4hZ1OuhdFIAV/view?usp=sharing",
-    resourceLinks: [],
-    customSections: [],
-    message: "",
-    headerTitle: "",
-    headerSubtitle: "",
-    headerEmoji: "",
-    primaryColor: "",
-    footerVerse: "",
-  })
+  // ---- One form per card, keyed by event_type.id ----
+  const [forms, setForms] = useState<Record<string, CardForm>>({})
+  // Which event type each kind's template was saved for
+  const [templateOwners, setTemplateOwners] = useState<Record<string, string>>({})
+
+  function setForm<F extends CardForm>(eventTypeId: string, next: F | ((prev: F) => F)) {
+    setForms((all) => ({
+      ...all,
+      [eventTypeId]: typeof next === "function" ? next(all[eventTypeId] as F) : next,
+    }))
+  }
 
   const [dbBdayEntries, setDbBdayEntries] = useState<BirthdayEntry[]>([])
   const [dbAnniEntries, setDbAnniEntries] = useState<AnniversaryEntry[]>([])
@@ -435,8 +342,8 @@ export default function DashboardPage() {
   // ---- One-off emails with a send still to come ----
   const [upcomingEmails, setUpcomingEmails] = useState<{ id: string; name: string; nextSend: string }[]>([])
 
-  // ---- Saved form snapshots for cancel/revert (still keyed by template type for backward compat with individual forms) ----
-  const [savedSnapshots, setSavedSnapshots] = useState<Record<string, Record<string, unknown>>>({})
+  // ---- Saved form snapshots for cancel/revert (keyed by event_type.id) ----
+  const [savedSnapshots, setSavedSnapshots] = useState<Record<string, CardForm>>({})
 
   // ---- Subject overrides (keyed by event_type.id) ----
   const [subjectOverrides, setSubjectOverrides] = useState<Record<string, string>>({})
@@ -452,15 +359,9 @@ export default function DashboardPage() {
   // ---- Dispatch counts per event type ----
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({})
 
-  // ---- Multi-event count per template type ----
+  // ---- Number of events per card ----
   const [eventCounts, setEventCounts] = useState<Record<string, number>>({})
 
-  // ---- Schedule dialog state ----
-  const [scheduleDialog, setScheduleDialog] = useState<{
-    open: boolean
-    eventTypeId: string | null
-    dateTime: string
-  }>({ open: false, eventTypeId: null, dateTime: "" })
   const [sendingType, setSendingType] = useState<string | null>(null)
   const [sendConfirm, setSendConfirm] = useState<{
     open: boolean
@@ -761,12 +662,16 @@ export default function DashboardPage() {
       // Use the last template per event type (in case of duplicates)
       const savedDefaults: Record<string, { subject: string; data: Record<string, unknown> }> = {}
       const loadedStyles: Record<string, TemplateStyleSettings> = {}
+      const owners: Record<string, string> = {}
       if (templateDefaultsRes.data) {
-        for (const t of pickDefaultTemplates(templateDefaultsRes.data)) {
+        const oldestFirst = pickDefaultTemplates(templateDefaultsRes.data)
+          .sort((a, b) => (a.updated_at ?? "").localeCompare(b.updated_at ?? ""))
+        for (const t of oldestFirst) {
           const templateType = mappedEtIdToTemplateType[t.event_type_id]
           if (!templateType) continue
           const parsed = parseBodyTemplate(templateType, t.body_template)
           if (parsed) {
+            owners[templateType] = t.event_type_id
             savedDefaults[templateType] = {
               subject: t.subject_template,
               data: parsed.data as Record<string, unknown>,
@@ -776,6 +681,7 @@ export default function DashboardPage() {
         }
       }
       setTemplateStyles(loadedStyles)
+      setTemplateOwners(owners)
 
       setSavedSubjectTemplates(
         Object.fromEntries(Object.entries(savedDefaults).map(([k, v]) => [k, v.subject]))
@@ -787,7 +693,7 @@ export default function DashboardPage() {
       // Build composed instances map (event_type_id → data)
       type CIRow = (typeof composedInstancesRes.data extends (infer U)[] | null ? U : never)
       const composedMap: Record<string, CIRow> = {}
-      // Also maintain legacy template_type map for backwards compatibility with custom templates
+      // Old drafts that name no event type, by template_type
       const composedMapByTemplateType: Record<string, CIRow> = {}
 
       if (composedInstancesRes.data) {
@@ -812,13 +718,16 @@ export default function DashboardPage() {
             }
           }
 
-          // Also map by template_type for legacy compatibility (custom templates, etc.)
-          const existingByType = composedMapByTemplateType[ci.template_type]
-          if (!existingByType || shouldReplaceInstance(ci, existingByType)) {
-            composedMapByTemplateType[ci.template_type] = ci
+          if (!ci.event_type_id) {
+            const existingByType = composedMapByTemplateType[ci.template_type]
+            if (!existingByType || shouldReplaceInstance(ci, existingByType)) {
+              composedMapByTemplateType[ci.template_type] = ci
+            }
           }
         }
       }
+
+      const draftFor = (card: LoadedTemplate) => draftForCard(card, visibleTemplates, composedMap, composedMapByTemplateType)
 
       // Track composed instance IDs, week_start, and updated_at for save/delete (keyed by event_type.id)
       const resolvedInstanceIds: Record<string, string> = {}
@@ -829,32 +738,17 @@ export default function DashboardPage() {
       for (const tmpl of visibleTemplates) {
         const eventTypeId = tmpl.eventTypeId
 
-        // Match by event_type_id (new architecture)
-        if (composedMap[eventTypeId]) {
-          resolvedInstanceIds[eventTypeId] = composedMap[eventTypeId].id
-          if (composedMap[eventTypeId].week_start) resolvedInstanceWeeks[eventTypeId] = composedMap[eventTypeId].week_start!
-          if (composedMap[eventTypeId].updated_at) resolvedInstanceUpdatedAt[eventTypeId] = composedMap[eventTypeId].updated_at
+        const draft = draftFor(tmpl)
+        if (draft) {
+          resolvedInstanceIds[eventTypeId] = draft.id
+          if (draft.week_start) resolvedInstanceWeeks[eventTypeId] = draft.week_start
+          if (draft.updated_at) resolvedInstanceUpdatedAt[eventTypeId] = draft.updated_at
         }
       }
 
       setInstanceIds(resolvedInstanceIds)
       setInstanceWeeks(resolvedInstanceWeeks)
       setInstanceUpdatedAt(resolvedInstanceUpdatedAt)
-
-      // Priority: composed instance > template defaults > hardcoded fallbacks
-      // A draft holds only what was changed for this week, layered over the template.
-      const resolve = (ciKey: string, etKey: string, fallbackKey?: string): CommonCardFields & Record<string, unknown> =>
-        ({
-          ...(savedDefaults[etKey]?.data ?? (fallbackKey ? FALLBACK_DEFAULTS[fallbackKey].data : {})),
-          ...(composedMapByTemplateType[ciKey]?.form_data ?? {}),
-        }) as CommonCardFields & Record<string, unknown>
-
-      const bsDef = resolve("bible_study", "bible_study", "bible_study") as BibleStudyDefaults
-      const wsDef = resolve("womens_study", "womens_study", "womens_study") as WomensStudyDefaults
-      const pmDef = resolve("prayer_meeting", "prayer_meeting") as PrayerMeetingDefaults
-      const bdDef = resolve("birthday", "birthday") as CommonCardFields
-      const anDef = resolve("anniversary", "anniversary") as CommonCardFields
-      const bulDef = resolve("bulletin", "bulletin", "bulletin") as BulletinDefaults
 
       // ---- Stats ----
       const upcomingBirthdayCount = (birthdayCountRes.data ?? []).filter((m) =>
@@ -896,23 +790,6 @@ export default function DashboardPage() {
         .filter((m) => !isActiveMember(m))
         .map((m) => `${m.full_name} (${m.birth_month}/${m.birth_day})`)
 
-      const hasBdDraft = !!composedMapByTemplateType["birthday"]
-      const bdCommon = extractCommonFields(bdDef)
-      if (hasBdDraft) {
-        const fd = composedMapByTemplateType["birthday"].form_data as Record<string, unknown>
-        setBirthdayForm({
-          weekLabel: (fd.weekLabel as string) ?? wl,
-          birthdays: (fd.birthdays as BirthdayFormData["birthdays"]) ?? bdayEntries,
-          ...bdCommon,
-        })
-      } else {
-        setBirthdayForm({
-          weekLabel: wl,
-          birthdays: bdayEntries,
-          ...bdCommon,
-        })
-      }
-
       // ---- Process anniversaries (skip inactive families) ----
       const annis = (weekAnniversariesRes.data ?? [])
         .filter((a) =>
@@ -940,23 +817,6 @@ export default function DashboardPage() {
           : undefined,
       }))
       setDbAnniEntries(anniEntries)
-
-      const hasAnDraft = !!composedMapByTemplateType["anniversary"]
-      const anCommon = extractCommonFields(anDef)
-      if (hasAnDraft) {
-        const fd = composedMapByTemplateType["anniversary"].form_data as Record<string, unknown>
-        setAnniversaryForm({
-          weekLabel: (fd.weekLabel as string) ?? wl,
-          anniversaries: (fd.anniversaries as AnniversaryFormData["anniversaries"]) ?? anniEntries,
-          ...anCommon,
-        })
-      } else {
-        setAnniversaryForm({
-          weekLabel: wl,
-          anniversaries: anniEntries,
-          ...anCommon,
-        })
-      }
 
       // Who was left out, shown on the card only (never in the email)
       setInactiveNotes({
@@ -1003,311 +863,8 @@ export default function DashboardPage() {
         return hostFamiliesMap.get(hostFamilyId) ?? { hostName: "TBD", address: "TBD", city: "", phone: "" }
       }
 
-      // Find events by internal tab name
-      const findEventsByType = (typeName: string) =>
-        activeEvents.filter((e) => mappedEtIdToTemplateType[e.event_type_id] === typeName)
-      const findEventByType = (typeName: string) => findEventsByType(typeName)[0] ?? undefined
-
-      // Track event counts per comm type for multi-event indicator
-      {
-        const counts: Record<string, number> = {}
-        const coreTemplateTypes = ["birthday", "anniversary", "bible_study", "womens_study", "prayer_meeting", "bulletin", "shoebox_ministry"]
-        for (const templateType of coreTemplateTypes) {
-          counts[templateType] = findEventsByType(templateType).length
-        }
-        setEventCounts(counts)
-      }
-
-      // ---- Signup auto-fill accumulator ----
-      const autoFills: Partial<Record<string, AutoFillResult>> = {}
-
-      // ---- Process Bible Study ----
-      const hasBsDraft = !!composedMapByTemplateType["bible_study"]
-      const bsEvent = findEventByType("bible_study")
-      const bsOccurrences = bsEvent ? getOccurrences(bsEvent.recurrence_rule, wkSun, wkSat) : []
-      let bsRawDate = bsOccurrences.length > 0 ? bsOccurrences[0] : null
-      if (!bsRawDate && bsEvent && !bsEvent.recurrence_rule) {
-        const evtAny = bsEvent as typeof bsEvent & { start_date?: string | null }
-        if (evtAny.start_date) {
-          const sd = new Date(evtAny.start_date + "T00:00:00")
-          if (sd >= wkSun && sd <= wkSat) bsRawDate = sd
-        }
-      }
-      const bsInstance = bsRawDate && bsEvent ? findInstance(bsEvent.id, format(bsRawDate, "yyyy-MM-dd")) : null
-      const bsCancelled = bsInstance?.status === "cancelled"
-      const bsDate = bsCancelled ? null : bsRawDate
-
-      const bsCommon = extractCommonFields(bsDef)
-      console.log("🟡 bsCommon extracted - primaryColor:", bsCommon.primaryColor, "from template bsDef.primaryColor:", bsDef.primaryColor)
-      if (bsCommon.resourceLinks.length === 0) {
-        const def = bsDef as Record<string, unknown>
-        const url = (def.resourceLinkUrl as string) ?? ""
-        if (url) bsCommon.resourceLinks = [{ label: (def.resourceLinkLabel as string) || "View Resources", url }]
-      }
-
-      const bsDateStr = bsDate ? format(bsDate, "EEEE, MMMM do") : "No bible study this week"
-      const bsTimeStr = bsInstance?.instance_time ? formatTime(bsInstance.instance_time) : null
-
-      // Break detection: get break status with detailed message
-      const bsBreakCheckDate = bsRawDate || wkSun
-      let bsOnBreak = bsCancelled
-      let bsBreakMessage = "No bible study this week"
-      if (!bsOnBreak && bsEvent) {
-        const breakStatus = await getBreakStatus(
-          bsEvent.id,
-          bsBreakCheckDate,
-          bsEvent.recurrence_rule,
-          supabase
-        )
-        bsOnBreak = breakStatus.isOnBreak
-        if (breakStatus.isOnBreak && breakStatus.displayMessage) {
-          bsBreakMessage = breakStatus.displayMessage
-        }
-      }
-
-      // ALWAYS resolve host data from signup/instance/event, regardless of draft
-      // This ensures monthly signup data is used every week, not frozen in draft
-      let bsHostData = { hostName: bsDef.hostNames ?? "TBD", address: bsDef.address ?? "TBD", city: bsDef.city ?? "", phone: bsDef.phone ?? "" }
-
-      // Try signup auto-fill first (most specific — user signed up for this month)
-      const bsSignup = bsEvent ? etSignupLinks[bsEvent.event_type_id] : undefined
-      let bsAutoFill: AutoFillResult | null = null
-      if (bsSignup && bsDate) {
-        bsAutoFill = await resolveSignupAutoFill(bsSignup.formId, bsSignup.fieldMap, bsDate)
-        if (bsAutoFill.source === "signup") {
-          bsHostData = {
-            hostName: bsAutoFill.hostName ?? "TBD",
-            address: bsAutoFill.address ?? "TBD",
-            city: bsAutoFill.city ?? "",
-            phone: bsAutoFill.phone ?? "",
-          }
-        }
-      }
-
-      // Instance/event host_family_id is authoritative (overrides signup raw name)
-      if (bsInstance?.host_family_id) {
-        bsHostData = getHostFamilyInfo(bsInstance.host_family_id)
-      } else if (bsHostData.hostName === "TBD") {
-        if (bsEvent?.host_family_id) {
-          const expired = bsEvent.host_until ? new Date(bsEvent.host_until + "T23:59:59") < new Date() : false
-          if (!expired) bsHostData = getHostFamilyInfo(bsEvent.host_family_id)
-        }
-      }
-      if (bsInstance?.location_override) bsHostData.address = bsInstance.location_override
-      if (bsInstance?.notes) {
-        const contactMatch = bsInstance.notes.match(/Contact:\s*(.+)/i)
-        if (contactMatch) bsHostData.phone = contactMatch[1].trim()
-      }
-
-      if (bsEvent && bsAutoFill?.source === "signup" && !bsInstance?.host_family_id) {
-        autoFills[bsEvent.event_type_id] = bsAutoFill
-      }
-
-      // NOW load draft if it exists (for style/content, not host data)
-      if (hasBsDraft) {
-        const fd = composedMapByTemplateType["bible_study"].form_data as Record<string, unknown>
-        console.log("🔴 LOADING DRAFT FROM DB - fd.primaryColor:", fd.primaryColor, "bsCommon.primaryColor:", bsCommon.primaryColor)
-        setBibleStudyForm({
-          // Spread template defaults first (fallback values)
-          ...bsCommon,
-          // Then override with draft-specific values
-          title: (fd.title as string) ?? bsDef.title ?? "Bible Study This Friday",
-          date: bsOnBreak ? bsBreakMessage : bsDateStr,
-          time: bsTimeStr ?? (fd.time as string) ?? bsDef.time ?? "7:30 PM",
-          topic: (fd.topic as string) ?? bsDef.topic ?? "Studying the Book of Acts",
-          // ✅ KEY FIX: Use FRESH host data, not frozen draft data
-          hostNames: bsOnBreak ? "" : bsHostData.hostName,
-          address: bsOnBreak ? "" : bsHostData.address,
-          city: bsOnBreak ? "" : bsHostData.city,
-          phone: bsOnBreak ? "" : bsHostData.phone,
-          // Override style fields from draft
-          message: (fd.message as string) ?? bsCommon.message,
-          messageBgColor: (fd.messageBgColor as string | undefined) || bsCommon.messageBgColor,
-          messageTextColor: (fd.messageTextColor as string | undefined) || bsCommon.messageTextColor,
-          primaryColor: (fd.primaryColor as string) || bsCommon.primaryColor,  // Use || to handle empty string
-          footerVerse: (fd.footerVerse as string) ?? bsCommon.footerVerse,
-          footerVerseBgColor: (fd.footerVerseBgColor as string | undefined) || bsCommon.footerVerseBgColor,
-          footerVerseTextColor: (fd.footerVerseTextColor as string | undefined) || bsCommon.footerVerseTextColor,
-          headerTitle: (fd.headerTitle as string) ?? bsCommon.headerTitle,
-          headerTitleColor: (fd.headerTitleColor as string | undefined) || bsCommon.headerTitleColor,
-          headerSubtitle: (fd.headerSubtitle as string) ?? bsCommon.headerSubtitle,
-          headerSubtitleColor: (fd.headerSubtitleColor as string | undefined) || bsCommon.headerSubtitleColor,
-          headerEmoji: (fd.headerEmoji as string) ?? bsCommon.headerEmoji,
-          resourceLinks: (fd.resourceLinks as typeof bsCommon.resourceLinks) ?? bsCommon.resourceLinks,
-          customSections: (fd.customSections as typeof bsCommon.customSections) ?? bsCommon.customSections,
-        })
-      } else {
-        // No draft: use fresh host data + template defaults
-        setBibleStudyForm({
-          title: bsDef.title ?? "Bible Study This Friday",
-          date: bsOnBreak ? bsBreakMessage : bsDateStr,
-          time: bsTimeStr ?? bsDef.time ?? "7:30 PM",
-          topic: bsDef.topic ?? "Studying the Book of Acts",
-          hostNames: bsOnBreak ? "" : bsHostData.hostName,
-          address: bsOnBreak ? "" : bsHostData.address,
-          city: bsOnBreak ? "" : bsHostData.city,
-          phone: bsOnBreak ? "" : bsHostData.phone,
-          ...bsCommon,
-        })
-      }
-
-      // ---- Women's Study (recurrence-based) ----
-      const hasWsDraft = !!composedMapByTemplateType["womens_study"]
-      const wsEvent = findEventByType("womens_study")
-      const wsOccurrences = wsEvent ? getOccurrences(wsEvent.recurrence_rule, wkSun, wkSat) : []
-      let wsRawDate = wsOccurrences.length > 0 ? wsOccurrences[0] : null
-      if (!wsRawDate && wsEvent && !wsEvent.recurrence_rule) {
-        const evtAny = wsEvent as typeof wsEvent & { start_date?: string | null }
-        if (evtAny.start_date) {
-          const sd = new Date(evtAny.start_date + "T00:00:00")
-          if (sd >= wkSun && sd <= wkSat) wsRawDate = sd
-        }
-      }
-      const wsInstance = wsRawDate && wsEvent ? findInstance(wsEvent.id, format(wsRawDate, "yyyy-MM-dd")) : null
-      const wsCancelled = wsInstance?.status === "cancelled"
-      const wsDate = wsCancelled ? null : wsRawDate
-
-      const wsTimeStr = wsInstance?.instance_time ? formatTime(wsInstance.instance_time) : null
-      const wsDateStr = wsDate ? format(wsDate, "EEEE, MMMM do") : "No study this week"
-
-      // Break detection for Women's Study
-      const wsBreakCheckDate = wsRawDate || wkSun
-      let wsOnBreak = wsCancelled
-      let wsBreakMessage = "No study this week"
-      if (!wsOnBreak && wsEvent) {
-        const breakStatus = await getBreakStatus(
-          wsEvent.id,
-          wsBreakCheckDate,
-          wsEvent.recurrence_rule,
-          supabase
-        )
-        wsOnBreak = breakStatus.isOnBreak
-        if (breakStatus.isOnBreak && breakStatus.displayMessage) {
-          wsBreakMessage = breakStatus.displayMessage
-        }
-      }
-
-      const wsCommon = extractCommonFields(wsDef)
-      if (hasWsDraft) {
-        const fd = composedMapByTemplateType["womens_study"].form_data as Record<string, unknown>
-        setWomensStudyForm({
-          title: (fd.title as string) ?? wsDef.title ?? "Women's Bible Study",
-          topic: (fd.topic as string) ?? wsDef.topic ?? "Building a Relationship with God",
-          date: wsOnBreak ? wsBreakMessage : wsDateStr,
-          time: wsTimeStr ?? (fd.time as string) ?? wsDef.time ?? "7:00 PM",
-          zoomLink: (fd.zoomLink as string) ?? wsDef.zoomLink ?? "",
-          zoomMeetingId: (fd.zoomMeetingId as string) ?? wsDef.zoomMeetingId ?? "",
-          zoomPasscode: (fd.zoomPasscode as string) ?? wsDef.zoomPasscode ?? "",
-          location: wsInstance?.location_override || ((fd.location as string) ?? wsDef.location ?? ""),
-          ...wsCommon,
-        })
-      } else {
-        setWomensStudyForm({
-          title: wsDef.title ?? "Women's Bible Study",
-          topic: wsDef.topic ?? "Building a Relationship with God",
-          date: wsOnBreak ? wsBreakMessage : (wsDate ? format(wsDate, "EEEE, MMMM do") : "No study this week"),
-          time: wsTimeStr ?? wsDef.time ?? "7:00 PM",
-          zoomLink: wsDef.zoomLink ?? "",
-          zoomMeetingId: wsDef.zoomMeetingId ?? "",
-          zoomPasscode: wsDef.zoomPasscode ?? "",
-          location: wsInstance?.location_override || (wsDef.location ?? ""),
-          ...wsCommon,
-        })
-      }
-
-      // ---- Prayer Meeting ----
-      const hasPmDraft = !!composedMapByTemplateType["prayer_meeting"]
-      const pmEvent = findEventByType("prayer_meeting")
-      const pmOccurrences = pmEvent ? getOccurrences(pmEvent.recurrence_rule, wkSun, wkSat) : []
-      let pmRawDate = pmOccurrences.length > 0 ? pmOccurrences[0] : null
-      if (!pmRawDate && pmEvent && !pmEvent.recurrence_rule) {
-        const evtAny = pmEvent as typeof pmEvent & { start_date?: string | null }
-        if (evtAny.start_date) {
-          const sd = new Date(evtAny.start_date + "T00:00:00")
-          if (sd >= wkSun && sd <= wkSat) pmRawDate = sd
-        }
-      }
-      const pmInstance = pmRawDate && pmEvent ? findInstance(pmEvent.id, format(pmRawDate, "yyyy-MM-dd")) : null
-      const pmCancelled = pmInstance?.status === "cancelled"
-      const pmDate = pmCancelled ? null : pmRawDate
-
-      const pmDateStr = pmDate ? format(pmDate, "EEEE, MMMM do") : null
-      const pmTimeStr = pmInstance?.instance_time ? formatTime(pmInstance.instance_time) : null
-
-      // Break detection for Prayer Meeting
-      const pmBreakCheckDate = pmRawDate || wkSun
-      let pmOnBreak = pmCancelled
-      let pmBreakMessage = "Not scheduled this week"
-      if (!pmOnBreak && pmEvent) {
-        const breakStatus = await getBreakStatus(
-          pmEvent.id,
-          pmBreakCheckDate,
-          pmEvent.recurrence_rule,
-          supabase
-        )
-        pmOnBreak = breakStatus.isOnBreak
-        if (breakStatus.isOnBreak && breakStatus.displayMessage) {
-          pmBreakMessage = breakStatus.displayMessage
-        }
-      }
-
-      const pmCommon = extractCommonFields(pmDef)
-
-      // Hosts are resolved fresh whether or not there is a draft.
-      let pmHostData = { hostName: pmDef.hostNames ?? "TBD", address: pmDef.address ?? "TBD", city: pmDef.city ?? "", phone: pmDef.phone ?? "" }
-
-      // Try signup auto-fill first
-      const pmSignup = pmEvent ? etSignupLinks[pmEvent.event_type_id] : undefined
-      if (pmSignup && pmDate) {
-        const pmAutoFill = await resolveSignupAutoFill(pmSignup.formId, pmSignup.fieldMap, pmDate)
-        if (pmAutoFill.source === "signup") {
-          pmHostData = {
-            hostName: pmAutoFill.hostName ?? "TBD",
-            address: pmAutoFill.address ?? "TBD",
-            city: pmAutoFill.city ?? "",
-            phone: pmAutoFill.phone ?? "",
-          }
-          if (!pmInstance?.host_family_id) autoFills[pmEvent!.event_type_id] = pmAutoFill
-        }
-      }
-
-      // Instance/event host_family_id is authoritative
-      if (pmInstance?.host_family_id) {
-        pmHostData = getHostFamilyInfo(pmInstance.host_family_id)
-      } else if (pmHostData.hostName === "TBD") {
-        if (pmEvent?.host_family_id) {
-          const expired = pmEvent.host_until ? new Date(pmEvent.host_until + "T23:59:59") < new Date() : false
-          if (!expired) pmHostData = getHostFamilyInfo(pmEvent.host_family_id)
-        }
-      }
-      if (pmInstance?.location_override) pmHostData.address = pmInstance.location_override
-
-      if (hasPmDraft) {
-        const fd = composedMapByTemplateType["prayer_meeting"].form_data as Record<string, unknown>
-        setPrayerMeetingForm({
-          date: pmOnBreak ? pmBreakMessage : (pmDateStr ?? (pmEvent ? "Not scheduled this week" : (fd.date as string) ?? "")),
-          time: pmTimeStr ?? ((fd.time as string) ?? pmDef.time ?? "6:00 PM"),
-          hostNames: pmOnBreak ? "" : pmHostData.hostName,
-          address: pmOnBreak ? "" : pmHostData.address,
-          city: pmOnBreak ? "" : pmHostData.city,
-          phone: pmOnBreak ? "" : pmHostData.phone,
-          dinnerNote: (fd.dinnerNote as string) ?? pmDef.dinnerNote ?? "",
-          signupLink: (fd.signupLink as string) ?? pmDef.signupLink ?? "",
-          ...pmCommon,
-        })
-      } else {
-        setPrayerMeetingForm({
-          date: pmOnBreak ? pmBreakMessage : (pmDateStr ?? pmDef.date ?? ""),
-          time: pmTimeStr ?? pmDef.time ?? "6:00 PM",
-          hostNames: pmOnBreak ? "" : pmHostData.hostName,
-          address: pmOnBreak ? "" : pmHostData.address,
-          city: pmOnBreak ? "" : pmHostData.city,
-          phone: pmOnBreak ? "" : pmHostData.phone,
-          dinnerNote: pmDef.dinnerNote ?? "",
-          signupLink: pmDef.signupLink ?? "",
-          ...pmCommon,
-        })
-      }
+      // ---- Signup auto-fill accumulator (keyed by event_type.id) ----
+      const autoFills: Record<string, AutoFillResult> = {}
 
       // ---- Build bulletin events from ALL active calendar events for the week ----
       const bulletinAutoEvents: { title: string; details: string }[] = []
@@ -1502,23 +1059,8 @@ export default function DashboardPage() {
 
       setDbBulletinEvents([...bulletinAutoEvents, ...manualBulletinItems])
 
-      // ---- Bulletin (same week as everything else) ----
-      const hasBulDraft = !!composedMapByTemplateType["bulletin"]
-      const bulCommon = extractCommonFields(bulDef)
-
-      // Auto-fill helpers from signup form (if bulletin event type has a linked form)
-      let autoFilledHelpers: BulletinFormData["helpers"] = []
-      const bulSignup = Object.entries(etSignupLinks).find(([etId]) => mappedEtIdToTemplateType[etId] === "bulletin")?.[1]
-      if (bulSignup && wkSun) {
-        const bulAutoFill = await resolveSignupAutoFill(bulSignup.formId, bulSignup.fieldMap, wkSun)
-        if (bulAutoFill.source === "signup" && bulAutoFill.helpers && bulAutoFill.helpers.length > 0) {
-          autoFilledHelpers = bulAutoFill.helpers
-        }
-      }
-
       // Live events always come from DB (current state), not from stale drafts
       const liveEvents = [...bulletinAutoEvents, ...manualBulletinItems]
-
       // Auto-populate upcoming events from events with promote_from set
       const promotedEvents = activeEvents.filter(
         (e) => e.promote_from && e.promote_from <= wkSatISO
@@ -1603,45 +1145,131 @@ export default function DashboardPage() {
         }
       }
 
-      if (hasBulDraft) {
-        const fd = composedMapByTemplateType["bulletin"].form_data as Record<string, unknown>
-        // Merge: keep only user-added draft events not covered by live events or active calendar events
-        const draftEvents = (fd.events as BulletinFormData["events"]) ?? []
-        const activeEventTitles = activeEvents.map((e) => e.title.toLowerCase())
-        const manualDraftEvents = draftEvents.filter((de) => {
-          const dtl = de.title.toLowerCase()
-          if (liveEvents.some((le) => le.title === de.title)) return false
-          if (manualBulletinItems.some((mi) => mi.title === de.title)) return false
-          if (activeEventTitles.some((t) => dtl.includes(t) || t.includes(dtl))) return false
-          return true
-        })
-        setBulletinForm({
-          weekLabel: (fd.weekLabel as string) ?? `Week of ${wl}`,
-          birthdays: (fd.birthdays as BulletinFormData["birthdays"]) ?? bdayEntries.map((b) => ({ name: b.name, date: b.date })),
-          anniversaries: (fd.anniversaries as BulletinFormData["anniversaries"]) ?? anniEntries.map((a) => ({ names: `${a.husbandName} & ${a.wifeName}`, date: a.date })),
-          helpers: (fd.helpers as BulletinFormData["helpers"]) ?? autoFilledHelpers,
-          events: [...liveEvents, ...manualDraftEvents],
-          upcomingEvents: autoUpcoming,
-          sectionOrder: (fd.sectionOrder as BulletinFormData["sectionOrder"]) ?? undefined,
-          ...bulCommon,
-        })
-      } else {
-        const bulHelpers = autoFilledHelpers.length > 0
-          ? autoFilledHelpers
-          : ((bulDef as Record<string, unknown>).helpers as BulletinFormData["helpers"] ?? [])
-        setBulletinForm({
-          weekLabel: `Week of ${wl}`,
-          birthdays: bdayEntries.map((b) => ({ name: b.name, date: b.date })),
-          anniversaries: anniEntries.map((a) => ({
-            names: `${a.husbandName} & ${a.wifeName}`,
-            date: a.date,
-          })),
-          helpers: bulHelpers,
-          events: liveEvents,
-          upcomingEvents: autoUpcoming,
-          ...bulCommon,
-        })
+
+      // ---- Build each card from its own event type, events and draft ----
+      const nextForms: Record<string, CardForm> = {}
+      const nextEventCounts: Record<string, number> = {}
+
+      for (const card of visibleTemplates) {
+        const id = card.eventTypeId
+        const kind = cardKind(card.templateType)
+        const draft = draftFor(card)?.form_data
+        const design = savedDefaults[card.templateType]?.data ?? FALLBACK_DEFAULTS[card.templateType]?.data ?? {}
+        // What the card shows: the design, with this week's changes over it
+        const merged = { ...design, ...(draft ?? {}) } as CommonCardFields & Record<string, unknown>
+        const signupLink = etSignupLinks[id]
+        const ownEvents = activeEvents.filter((e) => e.event_type_id === id)
+        nextEventCounts[id] = ownEvents.length
+
+        if (isEventKind(kind)) {
+          const { event, date: rawDate } = eventForWeek(ownEvents, wkSun, wkSat)
+          const inst = rawDate && event ? findInstance(event.id, format(rawDate, "yyyy-MM-dd")) : undefined
+          const date = inst?.status === "cancelled" ? null : rawDate
+
+          let offMessage: string | null = inst?.status === "cancelled" ? noDateText(kind) : null
+          if (!offMessage && event) {
+            const breakStatus = await getBreakStatus(event.id, rawDate ?? wkSun, event.recurrence_rule, supabase)
+            if (breakStatus.isOnBreak) offMessage = breakStatus.displayMessage || noDateText(kind)
+          }
+
+          let signup: AutoFillResult | null = null
+          if (signupLink && date) {
+            const result = await resolveSignupAutoFill(signupLink.formId, signupLink.fieldMap, date)
+            if (result.source === "signup") signup = result
+          }
+          if (signup && !inst?.host_family_id) autoFills[id] = signup
+
+          const ownsTemplate = !owners[card.templateType] || owners[card.templateType] === id
+          const hostExpired = event?.host_until ? new Date(event.host_until + "T23:59:59") < new Date() : false
+          const host = pickHost({
+            instance: inst?.host_family_id ? getHostFamilyInfo(inst.host_family_id) : null,
+            signup: signup && {
+              hostName: signup.hostName ?? "TBD",
+              address: signup.address ?? "TBD",
+              city: signup.city ?? "",
+              phone: signup.phone ?? "",
+            },
+            eventDefault: event?.host_family_id && !hostExpired ? getHostFamilyInfo(event.host_family_id) : null,
+            // A host typed for this week, else the design's if it is this card's
+            template: {
+              hostName: (draft?.hostNames as string) || (ownsTemplate ? (design.hostNames as string | undefined) : undefined),
+              address: (draft?.address as string) || (ownsTemplate ? (design.address as string | undefined) : undefined),
+              city: (draft?.city as string) || (ownsTemplate ? (design.city as string | undefined) : undefined),
+              phone: (draft?.phone as string) || (ownsTemplate ? (design.phone as string | undefined) : undefined),
+            },
+          })
+          const contact = inst?.notes?.match(/Contact:\s*(.+)/i)
+
+          nextForms[id] = buildEventForm(kind, {
+            defaults: design,
+            ownsTemplate,
+            draft,
+            date,
+            hasEvent: !!event,
+            offMessage,
+            time: inst?.instance_time ? formatTime(inst.instance_time) : null,
+            eventTime: event?.default_time ? formatTime(event.default_time) : null,
+            host: {
+              ...host,
+              address: inst?.location_override || host.address,
+              phone: contact ? contact[1].trim() : host.phone,
+            },
+            locationOverride: inst?.location_override,
+            zoomLink: event?.zoom_link,
+          })
+          continue
+        }
+
+        const common = extractCommonFields(merged)
+        if (kind === "birthday") {
+          nextForms[id] = {
+            weekLabel: (draft?.weekLabel as string) ?? wl,
+            birthdays: (draft?.birthdays as BirthdayFormData["birthdays"]) ?? bdayEntries,
+            ...common,
+          }
+        } else if (kind === "anniversary") {
+          nextForms[id] = {
+            weekLabel: (draft?.weekLabel as string) ?? wl,
+            anniversaries: (draft?.anniversaries as AnniversaryFormData["anniversaries"]) ?? anniEntries,
+            ...common,
+          }
+        } else if (kind === "bulletin") {
+          // Auto-fill helpers from this card's signup form, if it has one
+          let helpers: BulletinFormData["helpers"] = []
+          if (signupLink) {
+            const result = await resolveSignupAutoFill(signupLink.formId, signupLink.fieldMap, wkSun)
+            if (result.source === "signup" && result.helpers) helpers = result.helpers
+          }
+          // Keep only hand-added draft events that the calendar doesn't already cover
+          const activeTitles = activeEvents.map((e) => e.title.toLowerCase())
+          const addedEvents = ((draft?.events as BulletinFormData["events"]) ?? []).filter((de) => {
+            const title = de.title.toLowerCase()
+            if (liveEvents.some((le) => le.title === de.title)) return false
+            return !activeTitles.some((t) => title.includes(t) || t.includes(title))
+          })
+          nextForms[id] = {
+            weekLabel: (draft?.weekLabel as string) ?? `Week of ${wl}`,
+            birthdays: (draft?.birthdays as BulletinFormData["birthdays"]) ?? bdayEntries.map((b) => ({ name: b.name, date: b.date })),
+            anniversaries: (draft?.anniversaries as BulletinFormData["anniversaries"]) ?? anniEntries.map((a) => ({ names: `${a.husbandName} & ${a.wifeName}`, date: a.date })),
+            helpers: (draft?.helpers as BulletinFormData["helpers"]) ?? (helpers.length > 0 ? helpers : ((design.helpers as BulletinFormData["helpers"]) ?? [])),
+            events: [...liveEvents, ...addedEvents],
+            upcomingEvents: autoUpcoming,
+            sectionOrder: (draft?.sectionOrder as BulletinFormData["sectionOrder"]) ?? undefined,
+            ...common,
+          }
+        } else if (kind === "shoebox_ministry") {
+          nextForms[id] = {
+            dueDate: (merged.dueDate as string) ?? SHOEBOX.dueDate,
+            onlineLink: (merged.onlineLink as string) ?? SHOEBOX.onlineLink,
+            pdfPath: (merged.pdfPath as string) ?? SHOEBOX.pdfPath,
+            ...common,
+          }
+        }
       }
+
+      setForms(nextForms)
+      setSavedSnapshots(structuredClone(nextForms))
+      setEventCounts(nextEventCounts)
 
       // ---- Happening this week: events that have no weekly card of their own ----
       const weeklyTypes = new Set(["birthday", "anniversary", "bible_study", "womens_study", "prayer_meeting", "bulletin", "shoebox_ministry"])
@@ -1751,7 +1379,7 @@ export default function DashboardPage() {
         }
 
         // Fallback: match by template_type (for legacy records or records without event_type_id)
-        if (!matched && d.template_type) {
+        if (!matched && !d.event_type_id && d.template_type) {
           // Find event_type.id that matches this template_type
           const tmpl = visibleTemplates.find(t => t.templateType === d.template_type)
           if (tmpl) {
@@ -1763,7 +1391,7 @@ export default function DashboardPage() {
         }
 
         // Last resort: regex match for legacy dispatches without event_type_id or template_type
-        if (!matched) {
+        if (!matched && !d.event_type_id) {
           for (const [type, matcher] of Object.entries(DISPATCH_MATCHERS)) {
             if (matcher(d.subject)) {
               const tmpl = visibleTemplates.find(t => t.templateType === type)
@@ -1830,10 +1458,6 @@ export default function DashboardPage() {
     }
   }
 
-  useEffect(() => {
-    if (!loading) snapshotAllForms()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading])
 
   // ---- Computed status for each communication (keyed by event_type.id or template type) ----
   function getStatus(eventTypeIdOrTemplateType: string): CommunicationStatus {
@@ -1848,234 +1472,50 @@ export default function DashboardPage() {
     return new Date(d.scheduled_at)
   }
 
-  // ---- Preview HTML builders (memoized) ----
-
-  function interpCommon(form: import("@/components/dashboard/communication-edit-forms").BaseFormData, vars: Record<string, string>): BaseCardData {
-    return {
-      ...extractCommonCardData(form),
-      message: interp(form.message, vars) || undefined,
-      headerSubtitle: interp(form.headerSubtitle, vars) || undefined,
-      footerVerse: interp(form.footerVerse, vars) || undefined,
-    }
-  }
-
-  const birthdayPreview = useMemo(() => {
-    if (birthdayForm.birthdays.length === 0) return null
-    const vars = makeBirthdayVars(birthdayForm.weekLabel, birthdayForm.birthdays.map(b => b.name))
-    return buildBirthdayCard({
-      weekLabel: birthdayForm.weekLabel,
-      birthdays: birthdayForm.birthdays,
-      ...interpCommon(birthdayForm, vars),
-    }, buildStyleContext(templateStyles.birthday))
-  }, [birthdayForm, templateStyles])
-
-  const anniversaryPreview = useMemo(() => {
-    if (anniversaryForm.anniversaries.length === 0) return null
-    const vars = makeAnniversaryVars(anniversaryForm.weekLabel, anniversaryForm.anniversaries.map(a => `${a.husbandName} & ${a.wifeName}`))
-    return buildAnniversaryCard({
-      weekLabel: anniversaryForm.weekLabel,
-      anniversaries: anniversaryForm.anniversaries,
-      ...interpCommon(anniversaryForm, vars),
-    }, buildStyleContext(templateStyles.anniversary))
-  }, [anniversaryForm, templateStyles])
-
-  const bibleStudyPreview = useMemo(() => {
-    // Don't generate preview until data is loaded
-    if (loading) {
-      console.log("🔵 BIBLE STUDY PREVIEW SKIPPED - still loading")
-      return null
-    }
-    console.log("🔵 BIBLE STUDY PREVIEW REGENERATING")
-    console.log("📝 bibleStudyForm.primaryColor:", bibleStudyForm.primaryColor)
-    const vars = makeEventVars(weekLabel, bibleStudyForm.date, bibleStudyForm.time, bibleStudyForm.topic || "")
-    const cardTitle = bibleStudyForm.useSubjectAsTitle
-      ? getSubject("bible_study")  // Use subject line
-      : interp(bibleStudyForm.title, vars)  // Use manual title field
-    const commonData = interpCommon(bibleStudyForm, vars)
-    console.log("📦 interpCommon returned primaryColor:", commonData.primaryColor)
-    const cardData = {
-      title: cardTitle,
-      date: bibleStudyForm.date,
-      time: bibleStudyForm.time,
-      topic: interp(bibleStudyForm.topic, vars),
-      hostNames: bibleStudyForm.hostNames || undefined,
-      address: bibleStudyForm.address || undefined,
-      city: bibleStudyForm.city || undefined,
-      phone: bibleStudyForm.phone || undefined,
-      ...commonData,
-    }
-    console.log("✅ Final cardData.primaryColor:", cardData.primaryColor)
-    const result = buildBibleStudyCard(cardData, buildStyleContext(templateStyles.bible_study))
-    console.log("🎨 Built card, first 200 chars:", result.substring(0, 200))
-    return result
-  }, [bibleStudyForm, weekLabel, templateStyles, loading, subjectOverrides, savedSubjectTemplates, loadedTemplates])
-
-  const womensStudyPreview = useMemo(() => {
-    const vars = makeEventVars(weekLabel, womensStudyForm.date, womensStudyForm.time, womensStudyForm.topic || "")
-    const cardTitle = womensStudyForm.useSubjectAsTitle
-      ? getSubject("womens_study")  // Use subject line
-      : interp(womensStudyForm.title, vars)  // Use manual title field
-    return buildWomensStudyCard({
-      title: cardTitle,
-      topic: interp(womensStudyForm.topic, vars),
-      date: womensStudyForm.date,
-      time: womensStudyForm.time,
-      zoomLink: womensStudyForm.zoomLink || undefined,
-      zoomMeetingId: womensStudyForm.zoomMeetingId || undefined,
-      zoomPasscode: womensStudyForm.zoomPasscode || undefined,
-      location: womensStudyForm.location || undefined,
-      ...interpCommon(womensStudyForm, vars),
-    }, buildStyleContext(templateStyles.womens_study))
-  }, [womensStudyForm, weekLabel, templateStyles, subjectOverrides, savedSubjectTemplates, loadedTemplates])
-
-  const prayerMeetingPreview = useMemo(() => {
-    return buildPrayerMeetingCard({
-      hostNames: prayerMeetingForm.hostNames,
-      address: prayerMeetingForm.address,
-      city: prayerMeetingForm.city || undefined,
-      phone: prayerMeetingForm.phone || undefined,
-      date: prayerMeetingForm.date || "TBD",
-      time: prayerMeetingForm.time,
-      dinnerNote: prayerMeetingForm.dinnerNote || undefined,
-      signupLink: prayerMeetingForm.signupLink || undefined,
-      ...interpCommon(prayerMeetingForm, {}),
-    }, buildStyleContext(templateStyles.prayer_meeting))
-  }, [prayerMeetingForm, templateStyles])
-
-  const bulletinPreview = useMemo(() => {
-    const vars = makeBulletinVars(weekLabel, weekLabel)
-    return buildBulletinCard({
-      weekLabel: bulletinForm.weekLabel,
-      birthdays: bulletinForm.birthdays,
-      anniversaries: bulletinForm.anniversaries,
-      helpers: bulletinForm.helpers,
-      events: bulletinForm.events,
-      upcomingEvents: bulletinForm.upcomingEvents,
-      sectionOrder: bulletinForm.sectionOrder,
-      ...interpCommon(bulletinForm, vars),
-    }, buildStyleContext(templateStyles.bulletin))
-  }, [bulletinForm, weekLabel, templateStyles])
-
-  const shoeboxMinistryPreview = useMemo(() => {
-    return buildShoeboxMinistryCard({
-      dueDate: shoeboxMinistryForm.dueDate,
-      onlineLink: shoeboxMinistryForm.onlineLink,
-      pdfPath: shoeboxMinistryForm.pdfPath,
-      ...extractCommonCardData(shoeboxMinistryForm),
-    }, buildStyleContext(templateStyles.shoebox_ministry))
-  }, [shoeboxMinistryForm, templateStyles])
-
   // ---- Subject lines (custom override or auto-generated) ----
-  function getSubjectVars(templateType: string) {
-    switch (templateType) {
-      case "birthday":       return makeBirthdayVars(weekLabel, birthdayForm.birthdays.map(b => b.name))
-      case "anniversary":    return makeAnniversaryVars(weekLabel, anniversaryForm.anniversaries.map(a => `${a.husbandName} & ${a.wifeName}`))
-      case "bible_study":
-      case "mountain_house_bible_study":
-        return makeEventVars(weekLabel, cleanDateForSubject(bibleStudyForm.date), bibleStudyForm.time, bibleStudyForm.topic || "")
-      case "womens_study":   return makeEventVars(weekLabel, cleanDateForSubject(womensStudyForm.date), womensStudyForm.time, womensStudyForm.topic || "")
-      case "prayer_meeting": return makeEventVars(weekLabel, cleanDateForSubject(prayerMeetingForm.date || ""), prayerMeetingForm.time, "")
-      case "bulletin":       return makeBulletinVars(weekLabel, weekLabel)
-      case "shoebox_ministry": return { weekLabel, date: shoeboxMinistryForm.dueDate }
-      default: return { weekLabel }
-    }
-  }
-
   function combineSubject(baseSubject: string, keyOrType: string): string {
     const prefix = subjectPrefixes[keyOrType]?.trim()
     return prefix ? `${prefix}: ${baseSubject}` : baseSubject
   }
 
-  // Helper: Clean date for subject (remove break messages and fallback text)
-  const cleanDateForSubject = (date: string): string => {
-    // If it's a break message (contains emoji or "On break"), return generic text
-    if (date.includes('🏖️') || date.includes('On break') || date.includes('No ')) {
-      return "This Week"
-    }
-    return date
-  }
+  const templateTypeOf = (eventTypeId: string) =>
+    BUILTIN_TEMPLATES.find((t) => t.eventTypeId === eventTypeId)?.templateType ?? eventTypeId
 
   /**
    * The subject that will be sent now: the Calendar's subject for this date if
-   * there is one, otherwise the template's, filled with this week's values.
+   * there is one, otherwise the template's, filled with this card's values.
    */
-  function getSubject(
-    templateType: string,
-    eventTypeId = BUILTIN_TEMPLATES.find((t) => t.templateType === templateType)?.eventTypeId
-  ): string {
-    const override = eventTypeId ? subjectOverrides[eventTypeId] : undefined
+  function getSubject(eventTypeId: string): string {
+    const override = subjectOverrides[eventTypeId]
     if (override) return override
-
-    // savedSubjectTemplates is keyed by comm_type, not event type name
-    const savedTmpl = savedSubjectTemplates[templateType]
-    if (savedTmpl) return interpolate(savedTmpl, getSubjectVars(templateType))
-
-    switch (templateType) {
-      case "birthday":       return `Happy Birthday! — Week of ${weekLabel}`
-      case "anniversary":    return `Happy Anniversary! — Week of ${weekLabel}`
-      case "bible_study":    return `Bible Study This Friday — ${cleanDateForSubject(bibleStudyForm.date)}`
-      case "womens_study":   return `Women's Bible Study This Wednesday`
-      case "prayer_meeting": return `Monthly Prayer Meeting — ${cleanDateForSubject(prayerMeetingForm.date || "Date TBD")}`
-      case "bulletin":       return `Weekly Bulletin for ${bulletinForm.weekLabel}`
-      case "shoebox_ministry": return `Operation Christmas Child — Shoebox Ministry`
-      default:               return `Communication — Week of ${weekLabel}`
-    }
+    const templateType = templateTypeOf(eventTypeId)
+    const form = forms[eventTypeId]
+    if (!form) return ""
+    const saved = savedSubjectTemplates[templateType]
+    if (saved) return interpolate(saved, subjectVars(templateType, form, weekLabel))
+    return fallbackSubject(templateType, form, weekLabel)
   }
-
 
   // Preview built from the current form ("View Sent Email" shows what actually went out)
-  function getLivePreview(templateType: string): string | null {
-    switch (templateType) {
-      case "birthday":       return birthdayPreview
-      case "anniversary":    return anniversaryPreview
-      case "bible_study":    return bibleStudyPreview
-      case "mountain_house_bible_study": return bibleStudyPreview
-      case "womens_study":   return womensStudyPreview
-      case "prayer_meeting": return prayerMeetingPreview
-      case "bulletin":       return bulletinPreview
-      case "shoebox_ministry": return shoeboxMinistryPreview
-      default:               return null
-    }
+  function getLivePreview(eventTypeId: string): string | null {
+    const form = forms[eventTypeId]
+    if (loading || !form) return null
+    const templateType = templateTypeOf(eventTypeId)
+    return cardPreview(templateType, form, templateStyles[templateType], weekLabel, getSubject(eventTypeId))
   }
 
-  // ---- Form data helper (for save) ----
-  function getFormData(templateType: string): Record<string, unknown> {
-    switch (templateType) {
-      case "birthday": return birthdayForm as unknown as Record<string, unknown>
-      case "anniversary": return anniversaryForm as unknown as Record<string, unknown>
-      case "bible_study": return bibleStudyForm as unknown as Record<string, unknown>
-      case "womens_study": return womensStudyForm as unknown as Record<string, unknown>
-      case "prayer_meeting": return prayerMeetingForm as unknown as Record<string, unknown>
-      case "bulletin": return bulletinForm as unknown as Record<string, unknown>
-      case "shoebox_ministry": return shoeboxMinistryForm as unknown as Record<string, unknown>
-      default: return {}
-    }
+  function getFormData(eventTypeId: string): Record<string, unknown> {
+    return (forms[eventTypeId] ?? {}) as unknown as Record<string, unknown>
   }
 
-  function snapshotForm(templateType: string) {
-    setSavedSnapshots((prev) => ({ ...prev, [templateType]: structuredClone(getFormData(templateType)) }))
+  function snapshotForm(eventTypeId: string) {
+    const form = forms[eventTypeId]
+    if (form) setSavedSnapshots((prev) => ({ ...prev, [eventTypeId]: structuredClone(form) }))
   }
 
-  function snapshotAllForms() {
-    const snap: Record<string, Record<string, unknown>> = {}
-    const types: string[] = ["birthday", "anniversary", "bible_study", "womens_study", "prayer_meeting", "bulletin", "shoebox_ministry"]
-    for (const t of types) snap[t] = structuredClone(getFormData(t))
-    setSavedSnapshots(snap)
-  }
-
-  function handleCancelEdit(templateType: string) {
-    const snap = savedSnapshots[templateType]
-    if (!snap) return
-    const r = structuredClone(snap) as unknown
-    switch (templateType) {
-      case "birthday": setBirthdayForm(r as typeof birthdayForm); break
-      case "anniversary": setAnniversaryForm(r as typeof anniversaryForm); break
-      case "bible_study": setBibleStudyForm(r as typeof bibleStudyForm); break
-      case "womens_study": setWomensStudyForm(r as typeof womensStudyForm); break
-      case "prayer_meeting": setPrayerMeetingForm(r as typeof prayerMeetingForm); break
-      case "bulletin": setBulletinForm(r as typeof bulletinForm); break
-      case "shoebox_ministry": setShoeboxMinistryForm(r as typeof shoeboxMinistryForm); break
-    }
+  function handleCancelEdit(eventTypeId: string) {
+    const snap = savedSnapshots[eventTypeId]
+    if (snap) setForm(eventTypeId, structuredClone(snap))
   }
 
   // ---- Save / Delete instance ----
@@ -2091,19 +1531,8 @@ export default function DashboardPage() {
       const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
 
       const weekStart = weekStartFor(weekOffset)
-      const templateName = BUILTIN_LABEL[templateType] || eventTypeIdOrTemplateType
-      const baseSubject = getSubject(templateType)
-
-      // DEBUG: Trace subject resolution
-      console.log('[SAVE DEBUG]', {
-        eventTypeId,
-        templateType,
-        subjectOverride: subjectOverrides[eventTypeIdOrTemplateType],
-        savedTemplate: savedSubjectTemplates[templateType],
-        dispatchSubject: dispatches[eventTypeIdOrTemplateType]?.subject,
-        baseSubject,
-        prefix: subjectPrefixes[eventTypeIdOrTemplateType]
-      })
+      const templateName = tmpl?.label || templateType
+      const baseSubject = getSubject(eventTypeIdOrTemplateType)
 
       const payload = {
         event_type_id: eventTypeId,
@@ -2111,7 +1540,7 @@ export default function DashboardPage() {
         name: templateName,
         subject: baseSubject,  // Store ONLY base subject (no prefix)
         subject_prefix: subjectPrefixes[eventTypeIdOrTemplateType] || null,  // Store prefix separately
-        form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
+        form_data: draftOverrides(getFormData(eventTypeIdOrTemplateType), savedTemplateData[templateType]),
         mailing_list_id: commOptions[eventTypeIdOrTemplateType].mailingListId || null,
         smtp_config_id: commOptions[eventTypeIdOrTemplateType].smtpConfigId || null,
         additional_recipients: commOptions[eventTypeIdOrTemplateType].additionalRecipients || null,
@@ -2123,7 +1552,6 @@ export default function DashboardPage() {
       }
 
       const existingId = instanceIds[eventTypeIdOrTemplateType]
-      console.log('[SAVE] instanceIds:', instanceIds, 'existingId for', eventTypeIdOrTemplateType, '=', existingId)
       if (existingId) {
         const { error, data } = await supabase
           .from("composed_instances")
@@ -2133,10 +1561,7 @@ export default function DashboardPage() {
 
         if (error) {
           toast.error(`Save failed: ${error.message}`)
-          console.error('[SAVE ERROR]', error)
         } else {
-          // Verify the save actually worked
-          console.log('[SAVE SUCCESS] Returned from DB:', data)
           toast.success(`${templateName} draft saved`)
           snapshotForm(eventTypeIdOrTemplateType)
           logAudit("composed_instance_updated", "composed_instances", existingId, { name: templateName, type: eventTypeIdOrTemplateType, weekStart })
@@ -2166,7 +1591,7 @@ export default function DashboardPage() {
   async function handleDeleteInstance(eventTypeIdOrTemplateType: string) {
     const id = instanceIds[eventTypeIdOrTemplateType]
     if (!id) return
-    const label = BUILTIN_LABEL[eventTypeIdOrTemplateType] || eventTypeIdOrTemplateType
+    const label = BUILTIN_TEMPLATES.find((t) => t.eventTypeId === eventTypeIdOrTemplateType)?.label ?? eventTypeIdOrTemplateType
     if (!confirm(`Delete the saved ${label} draft for this week?`)) return
 
     const supabase = createClient()
@@ -2186,18 +1611,20 @@ export default function DashboardPage() {
   }
 
   async function handleRefreshFromTemplate(templateType: string, eventTypeId: string) {
+    const kind = cardKind(templateType)
+    const form = forms[eventTypeId]
+    if (!form) return
     // A signup host (only recorded when the Calendar has no host for the date) comes first
     const autoFill = signupAutoFills[eventTypeId]
-    if (autoFill?.source === "signup" && (templateType === "bible_study" || templateType === "prayer_meeting")) {
-      const hosts = <T extends { hostNames?: string; address?: string; city?: string; phone?: string }>(prev: T): T => ({
-        ...prev,
-        hostNames: autoFill.hostName || prev.hostNames,
-        address: autoFill.address || prev.address,
-        city: autoFill.city || prev.city,
-        phone: autoFill.phone || prev.phone,
+    if (autoFill?.source === "signup" && (kind === "bible_study" || kind === "prayer_meeting")) {
+      const current = form as BibleStudyFormData
+      setForm(eventTypeId, {
+        ...current,
+        hostNames: autoFill.hostName || current.hostNames,
+        address: autoFill.address || current.address,
+        city: autoFill.city || current.city,
+        phone: autoFill.phone || current.phone,
       })
-      if (templateType === "bible_study") setBibleStudyForm(hosts)
-      else setPrayerMeetingForm(hosts)
       toast.success("Refreshed from signup sheet")
       return
     }
@@ -2208,30 +1635,8 @@ export default function DashboardPage() {
       toast.error(`No template defaults found for ${templateType}`)
       return
     }
-    const common = extractCommonFields(tmplData as CommonCardFields)
-    switch (templateType) {
-      case "birthday": setBirthdayForm((prev) => ({ ...prev, ...common })); break
-      case "anniversary": setAnniversaryForm((prev) => ({ ...prev, ...common })); break
-      case "bible_study": {
-        // Don't overwrite date (from calendar) or time (from calendar instance)
-        const { date: _date, time: _time, hostNames: _h, address: _a, city: _c, phone: _p, ...templateFields } = tmplData as unknown as BibleStudyFormData
-        setBibleStudyForm((prev) => ({ ...prev, ...templateFields }))
-        break
-      }
-      case "womens_study": {
-        // Don't overwrite date (from calendar) or time (from calendar instance)
-        const { date: _date, time: _time, ...templateFields } = tmplData as unknown as WomensStudyFormData
-        setWomensStudyForm((prev) => ({ ...prev, ...templateFields }))
-        break
-      }
-      case "prayer_meeting": {
-        // Don't overwrite date (from calendar) or time (from calendar instance)
-        const { date: _date, time: _time, hostNames: _h, address: _a, city: _c, phone: _p, ...templateFields } = tmplData as unknown as PrayerMeetingFormData
-        setPrayerMeetingForm((prev) => ({ ...prev, ...templateFields }))
-        break
-      }
-      case "bulletin": setBulletinForm((prev) => ({ ...prev, ...common })); break
-    }
+    const ownsTemplate = !templateOwners[templateType] || templateOwners[templateType] === eventTypeId
+    setForm(eventTypeId, refreshFromDefaults(kind, form, tmplData, ownsTemplate))
     toast.success("Refreshed from template defaults")
   }
 
@@ -2242,7 +1647,7 @@ export default function DashboardPage() {
       const eventTypeId = tmpl?.eventTypeId || eventTypeIdOrTemplateType
       const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
 
-      const html = getLivePreview(templateType)
+      const html = getLivePreview(eventTypeId)
       if (!html) {
         toast.error("No content to send. Please add data first.")
         return
@@ -2253,7 +1658,7 @@ export default function DashboardPage() {
       const isReminder = currentStatus === "sent" || currentStatus === "scheduled"
 
       // Get base subject - for reminders, generate fresh (skip old sent subject)
-      const baseSubject = getSubject(templateType, eventTypeId)
+      const baseSubject = getSubject(eventTypeId)
 
       // Apply ONLY user's explicit prefix (if they set one)
       // Prefix is layered at runtime, never stored in DB
@@ -2282,14 +1687,14 @@ export default function DashboardPage() {
 
         // Auto-save draft before dispatching so form data persists
         // IMPORTANT: Store ONLY base subject (no prefix) to avoid accumulation
-        const templateName = BUILTIN_LABEL[templateType] || eventTypeIdOrTemplateType
+        const templateName = tmpl?.label || templateType
         const draftPayload = {
           event_type_id: tmpl?.eventTypeId || null,
           template_type: templateType,
           name: templateName,
           subject: baseSubject,  // Store base subject WITHOUT prefix
           subject_prefix: subjectPrefixes[eventTypeId] || null,  // Store prefix separately
-          form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
+          form_data: draftOverrides(getFormData(eventTypeId), savedTemplateData[templateType]),
           mailing_list_id: opts.mailingListId || null,
           smtp_config_id: opts.smtpConfigId || null,
           additional_recipients: opts.additionalRecipients.trim() || null,
@@ -2306,7 +1711,7 @@ export default function DashboardPage() {
           const { data: newDraft } = await supabase.from("composed_instances").insert(draftPayload as never).select("id").single() as { data: { id: string } | null }
           if (newDraft) setInstanceIds((prev) => ({ ...prev, [eventTypeId]: newDraft.id }))
         }
-        snapshotForm(templateType)
+        snapshotForm(eventTypeId)
 
         // Resolve recipient count for confirmation dialog
         let recipientCount = 0
@@ -2335,8 +1740,8 @@ export default function DashboardPage() {
     const eventTypeId = tmpl?.eventTypeId || null
     const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
 
-    const html = getLivePreview(templateType)
-    const baseSubject = getSubject(templateType)
+    const html = getLivePreview(eventTypeIdOrTemplateType)
+    const baseSubject = getSubject(eventTypeIdOrTemplateType)
     const subject = combineSubject(baseSubject, eventTypeIdOrTemplateType)
     if (!html) { toast.error("No content to queue. Please add data first."); return }
 
@@ -2357,14 +1762,14 @@ export default function DashboardPage() {
       const dispatchWeekStart = weekStartFor(weekOffset)
 
       // Auto-save draft
-      const templateName = BUILTIN_LABEL[templateType] || eventTypeIdOrTemplateType
+      const templateName = tmpl?.label || templateType
       const draftPayload = {
         event_type_id: eventTypeId,
         template_type: templateType,
         name: templateName,
         subject: baseSubject,  // Store base subject WITHOUT prefix
         subject_prefix: subjectPrefixes[eventTypeIdOrTemplateType] || null,  // Store prefix separately
-        form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
+        form_data: draftOverrides(getFormData(eventTypeIdOrTemplateType), savedTemplateData[templateType]),
         mailing_list_id: opts.mailingListId || null,
         smtp_config_id: opts.smtpConfigId || null,
         additional_recipients: opts.additionalRecipients.trim() || null,
@@ -2381,7 +1786,7 @@ export default function DashboardPage() {
         const { data: newDraft } = await supabase.from("composed_instances").insert(draftPayload as never).select("id").single() as { data: { id: string } | null }
         if (newDraft) setInstanceIds((prev) => ({ ...prev, [eventTypeIdOrTemplateType]: newDraft.id }))
       }
-      snapshotForm(templateType)
+      snapshotForm(eventTypeIdOrTemplateType)
 
       // Insert into dispatch_queue as "pending" (for review, not sent)
       const { error } = await supabase
@@ -2432,7 +1837,7 @@ export default function DashboardPage() {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       const opts = commOptions[eventTypeIdOrTemplateType]
-      const html = getLivePreview(templateType)
+      const html = getLivePreview(eventTypeIdOrTemplateType)
       const dispatchWeekStart = weekStartFor(weekOffset)
 
       const { data: inserted, error } = await supabase
@@ -2514,7 +1919,7 @@ export default function DashboardPage() {
     const tmpl = BUILTIN_TEMPLATES.find(t => t.eventTypeId === eventTypeIdOrTemplateType)
     const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
 
-    const html = getLivePreview(templateType)
+    const html = getLivePreview(eventTypeIdOrTemplateType)
     if (!html) { toast.error("No content to send."); return }
     const opts = commOptions[eventTypeIdOrTemplateType]
     if (!opts.smtpConfigId) { toast.error("Select a Send From account first."); return }
@@ -2522,7 +1927,7 @@ export default function DashboardPage() {
     const { data: { user } } = await supabase.auth.getUser()
     const adminEmail = user?.email
     if (!adminEmail) { toast.error("Could not determine your email."); return }
-    const baseSubject = getSubject(templateType)
+    const baseSubject = getSubject(eventTypeIdOrTemplateType)
     const subject = combineSubject(baseSubject, eventTypeIdOrTemplateType)
     try {
       const res = await fetch("/api/dispatch/test", {
@@ -2558,147 +1963,6 @@ export default function DashboardPage() {
     }
     setSentEmailPreview({ subject: d.subject, html: d.body_html, sentAt: d.sent_at ?? undefined, mailingListName, recipientCount, smtpFrom, additionalRecipients: d.additional_recipients ?? undefined })
   }
-
-  const handleSchedule = useCallback(
-    async (eventTypeIdOrTemplateType: string) => {
-      const html = getLivePreview(eventTypeIdOrTemplateType)
-      if (!html) {
-        toast.error("No content to schedule. Please add data first.")
-        return
-      }
-      const opts = commOptions[eventTypeIdOrTemplateType]
-      if (!opts.mailingListId && !opts.additionalRecipients.trim()) {
-        toast.error("Please select a mailing list or add recipient emails before scheduling.")
-        return
-      }
-      if (!opts.smtpConfigId) {
-        toast.error("Please select a Send From account before scheduling.")
-        return
-      }
-      setScheduleDialog({
-        open: true,
-        eventTypeId: eventTypeIdOrTemplateType,
-        dateTime: format(new Date(), "yyyy-MM-dd'T'HH:mm"),
-      })
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      commOptions,
-      birthdayPreview,
-      anniversaryPreview,
-      bibleStudyPreview,
-      womensStudyPreview,
-      bulletinPreview,
-      birthdayForm,
-      anniversaryForm,
-      bibleStudyForm,
-      womensStudyForm,
-      bulletinForm,
-      weekLabel,
-    ]
-  )
-
-  const confirmSchedule = useCallback(async () => {
-    const eventTypeIdOrTemplateType = scheduleDialog.eventTypeId
-    if (!eventTypeIdOrTemplateType) return
-
-    // Resolve event_type_id and template_type from the key
-    const tmpl = BUILTIN_TEMPLATES.find(t => t.eventTypeId === eventTypeIdOrTemplateType)
-    const eventTypeId = tmpl?.eventTypeId || null
-    const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
-
-    const html = getLivePreview(templateType)
-    const subject = getSubject(templateType)
-    if (!html) return
-
-    const opts = commOptions[eventTypeIdOrTemplateType]
-
-    setSendingType(eventTypeIdOrTemplateType)
-    setScheduleDialog((prev) => ({ ...prev, open: false }))
-
-    try {
-      const supabase = createClient()
-      const scheduledAt = new Date(scheduleDialog.dateTime).toISOString()
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-
-      const schedWeekStart = weekStartFor(weekOffset)
-
-      const { data: inserted, error } = await supabase
-        .from("dispatch_queue")
-        .insert({
-          event_type_id: eventTypeId,
-          subject,
-          body_html: html,
-          scheduled_at: scheduledAt,
-          status: "pending",
-          template_type: templateType,
-          week_start: schedWeekStart,
-          mailing_list_id: opts.mailingListId || null,
-          smtp_config_id: opts.smtpConfigId || null,
-          additional_recipients: opts.additionalRecipients.trim() || null,
-          created_by: user?.id ?? null,
-        } as never)
-        .select("id")
-        .single() as { data: { id: string } | null; error: { message: string } | null }
-
-      if (error) {
-        toast.error(`Failed: ${error.message}`)
-      } else {
-        toast.success(
-          `"${subject}" scheduled for ${format(new Date(scheduledAt), "EEE, MMM d 'at' h:mm a")}`
-        )
-        setDispatches((prev) => ({
-          ...prev,
-          [eventTypeIdOrTemplateType]: {
-            id: inserted?.id ?? "local",
-            subject,
-            body_html: html,
-            status: "pending",
-            scheduled_at: scheduledAt,
-            sent_at: null,
-            created_at: new Date().toISOString(),
-            event_type_id: eventTypeId,
-            template_type: templateType,
-            week_start: schedWeekStart,
-            mailing_list_id: opts.mailingListId || null,
-            smtp_config_id: opts.smtpConfigId || null,
-            additional_recipients: opts.additionalRecipients.trim() || null,
-          },
-        }))
-        setDispatchCounts((prev) => ({
-          ...prev,
-          [eventTypeIdOrTemplateType]: (prev[eventTypeIdOrTemplateType] || 0) + 1,
-        }))
-
-        await logAudit("dispatch_scheduled", "dispatch_queue", inserted?.id, {
-          subject,
-          commType: eventTypeIdOrTemplateType,
-          scheduledAt,
-        })
-      }
-    } catch {
-      toast.error("An unexpected error occurred")
-    } finally {
-      setSendingType(null)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    scheduleDialog,
-    commOptions,
-    birthdayPreview,
-    anniversaryPreview,
-    bibleStudyPreview,
-    womensStudyPreview,
-    bulletinPreview,
-    birthdayForm,
-    anniversaryForm,
-    bibleStudyForm,
-    womensStudyForm,
-    bulletinForm,
-    weekLabel,
-  ])
 
   // ---- Stat card config ----
   const statCards: StatCardConfig[] | null = stats
@@ -2737,88 +2001,6 @@ export default function DashboardPage() {
         },
       ]
     : null
-
-  // ---- Summary lines ----
-  const birthdaySummary = useMemo(() => {
-    const names = birthdayForm.birthdays.map((b) => b.name).filter(Boolean)
-    if (names.length === 0) return ["No birthdays this week"]
-    const list =
-      names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} +${names.length - 3} more`
-    return [`${names.length} birthday${names.length > 1 ? "s" : ""}: ${list}`]
-  }, [birthdayForm.birthdays])
-
-  const anniversarySummary = useMemo(() => {
-    const couples = anniversaryForm.anniversaries
-    if (couples.length === 0) return ["No anniversaries this week"]
-    const names = couples.map((a) => `${a.husbandName} & ${a.wifeName}`)
-    const list =
-      names.length <= 2 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`
-    return [
-      `${couples.length} anniversary${couples.length > 1 ? "ies" : "y"}: ${list}`,
-    ]
-  }, [anniversaryForm.anniversaries])
-
-  const bibleStudySummary = useMemo(() => {
-    const lines: string[] = []
-    const isBreak = bibleStudyForm.date.toLowerCase().includes("no ")
-    lines.push(isBreak ? bibleStudyForm.date : `${bibleStudyForm.date} at ${bibleStudyForm.time}`)
-    if (bibleStudyForm.hostNames && bibleStudyForm.hostNames !== "TBD") {
-      lines.push(`Host: ${bibleStudyForm.hostNames}${bibleStudyForm.address !== "TBD" ? ` — ${bibleStudyForm.address}` : ""}`)
-    }
-    if (bibleStudyForm.topic) {
-      lines.push(`Topic: ${bibleStudyForm.topic}`)
-    }
-    return lines
-  }, [bibleStudyForm])
-
-  const womensStudySummary = useMemo(() => {
-    const lines: string[] = []
-    lines.push(`${womensStudyForm.date} at ${womensStudyForm.time} via Zoom`)
-    if (womensStudyForm.topic) {
-      lines.push(`Topic: ${womensStudyForm.topic}`)
-    }
-    return lines
-  }, [womensStudyForm])
-
-  const prayerMeetingSummary = useMemo(() => {
-    const lines: string[] = []
-    if (prayerMeetingForm.date) {
-      lines.push(`${prayerMeetingForm.date} at ${prayerMeetingForm.time}`)
-    } else {
-      lines.push("Date not set — click Edit to configure")
-    }
-    if (prayerMeetingForm.hostNames && prayerMeetingForm.hostNames !== "TBD") {
-      lines.push(`Host: ${prayerMeetingForm.hostNames}`)
-    }
-    if (prayerMeetingForm.dinnerNote) {
-      lines.push(prayerMeetingForm.dinnerNote)
-    }
-    return lines
-  }, [prayerMeetingForm])
-
-  const bulletinSummary = useMemo(() => {
-    const parts: string[] = []
-    const bc = bulletinForm.birthdays.length
-    const ac = bulletinForm.anniversaries.length
-    const ec = bulletinForm.events.length
-    const hc = bulletinForm.helpers.length
-    if (bc > 0) parts.push(`${bc} birthday${bc > 1 ? "s" : ""}`)
-    if (ac > 0) parts.push(`${ac} anniversary${ac > 1 ? "ies" : "y"}`)
-    if (hc > 0) parts.push(`${hc} helper${hc > 1 ? "s" : ""}`)
-    if (ec > 0) parts.push(`${ec} event${ec > 1 ? "s" : ""}`)
-    return [
-      parts.length > 0
-        ? `Contains: ${parts.join(", ")}`
-        : "Empty bulletin — add content",
-    ]
-  }, [bulletinForm])
-
-  const shoeboxMinistrySummary = useMemo(() => {
-    return [
-      `Due: ${shoeboxMinistryForm.dueDate}`,
-      shoeboxMinistryForm.onlineLink ? "Online builder link included" : "",
-    ].filter(Boolean)
-  }, [shoeboxMinistryForm])
 
   // ---- Error state ----
   if (error) {
@@ -2912,90 +2094,29 @@ export default function DashboardPage() {
         <div className="space-y-4">
 
           {(() => {
-            const hasContent: Record<string, boolean> = {
-              birthday: birthdayForm.birthdays.length > 0,
-              anniversary: anniversaryForm.anniversaries.length > 0,
-              bible_study: bibleStudyForm.date !== "No bible study this week",
-              mountain_house_bible_study: bibleStudyForm.date !== "No bible study this week",
-              womens_study: womensStudyForm.date !== "No study this week",
-              prayer_meeting: !!prayerMeetingForm.date && prayerMeetingForm.date !== "",
-              bulletin: true,
-              shoebox_ministry: !!shoeboxMinistryForm.dueDate,
-            }
+            const summaryOf = Object.fromEntries(
+              BUILTIN_TEMPLATES.flatMap((t) => {
+                const form = forms[t.eventTypeId]
+                return form ? [[t.eventTypeId, cardSummary(t.templateType, form)]] : []
+              })
+            )
 
-            const cardTitles: Record<string, string> = {
-              birthday: "Birthdays",
-              anniversary: "Anniversaries",
-              bible_study: "Bible Study",
-              mountain_house_bible_study: "Mountain House Bible Study",
-              womens_study: "Women's Study",
-              prayer_meeting: "Prayer Meeting",
-              bulletin: "Weekly Bulletin",
-              shoebox_ministry: "Shoebox Ministry",
-            }
-
-            const shortSummaries: Record<string, string> = {
-              birthday: birthdayForm.birthdays.length > 0
-                ? `${birthdayForm.birthdays.length} birthday${birthdayForm.birthdays.length > 1 ? "s" : ""}`
-                : "None this week",
-              anniversary: anniversaryForm.anniversaries.length > 0
-                ? `${anniversaryForm.anniversaries.length} anniversary${anniversaryForm.anniversaries.length > 1 ? "ies" : "y"}`
-                : "None this week",
-              bible_study: bibleStudyForm.date !== "No bible study this week"
-                ? `${bibleStudyForm.date} at ${bibleStudyForm.time}`
-                : "No study this week",
-              mountain_house_bible_study: bibleStudyForm.date !== "No bible study this week"
-                ? `${bibleStudyForm.date} at ${bibleStudyForm.time}`
-                : "No study this week",
-              womens_study: womensStudyForm.date !== "No study this week"
-                ? `${womensStudyForm.date} at ${womensStudyForm.time}`
-                : "No study this week",
-              prayer_meeting: prayerMeetingForm.date
-                ? `${prayerMeetingForm.date} at ${prayerMeetingForm.time}`
-                : "Not scheduled",
-              bulletin: `${bulletinForm.birthdays.length + bulletinForm.anniversaries.length + bulletinForm.events.length} items`,
-              shoebox_ministry: shoeboxMinistryForm.dueDate || "No due date set",
-            }
-
-            const fullSummaries: Record<string, string[]> = {
-              birthday: birthdaySummary,
-              anniversary: anniversarySummary,
-              bible_study: bibleStudySummary,
-              mountain_house_bible_study: bibleStudySummary,
-              womens_study: womensStudySummary,
-              prayer_meeting: prayerMeetingSummary,
-              bulletin: bulletinSummary,
-              shoebox_ministry: shoeboxMinistrySummary,
-            }
-
-            const links: Record<string, { label: string; url: string }[]> = {
-              birthday: (birthdayForm.resourceLinks ?? []).filter((l) => l.url),
-              anniversary: (anniversaryForm.resourceLinks ?? []).filter((l) => l.url),
-              bible_study: (bibleStudyForm.resourceLinks ?? []).filter((l) => l.url),
-              mountain_house_bible_study: (bibleStudyForm.resourceLinks ?? []).filter((l) => l.url),
-              womens_study: [
-                ...(womensStudyForm.zoomLink ? [{ label: "Join Zoom Meeting", url: womensStudyForm.zoomLink }] : []),
-                ...(womensStudyForm.resourceLinks ?? []).filter((l) => l.url),
-              ],
-              prayer_meeting: [
-                ...(prayerMeetingForm.signupLink ? [{ label: "Sign Up", url: prayerMeetingForm.signupLink }] : []),
-                ...(prayerMeetingForm.resourceLinks ?? []).filter((l) => l.url),
-              ],
-              bulletin: bulletinForm.resourceLinks.filter((l) => l.url),
-              shoebox_ministry: [
-                ...(shoeboxMinistryForm.onlineLink ? [{ label: "Build a Shoebox Online", url: shoeboxMinistryForm.onlineLink }] : []),
-                ...(shoeboxMinistryForm.resourceLinks ?? []).filter((l) => l.url),
-              ],
-            }
-
-            const editForms: Record<string, React.ReactNode> = {
-              birthday: <BirthdayEditForm data={birthdayForm} onChange={setBirthdayForm} />,
-              anniversary: <AnniversaryEditForm data={anniversaryForm} onChange={setAnniversaryForm} />,
-              bible_study: <BibleStudyEditForm data={bibleStudyForm} onChange={setBibleStudyForm} />,
-              womens_study: <WomensStudyEditForm data={womensStudyForm} onChange={setWomensStudyForm} />,
-              prayer_meeting: <PrayerMeetingEditForm data={prayerMeetingForm} onChange={setPrayerMeetingForm} />,
-              bulletin: <BulletinEditForm data={bulletinForm} onChange={setBulletinForm} onWeeksChange={async (weeks) => {
-                setBulletinForm((prev) => ({ ...prev, weeksAhead: weeks }))
+            /** The edit form for one card: its kind picks the fields, its event type the data. */
+            function editForm(eventTypeId: string, templateType: string) {
+              const form = forms[eventTypeId]
+              if (!form) return null
+              const change = (next: CardForm | ((prev: never) => CardForm)) => setForm(eventTypeId, next as CardForm)
+              switch (cardKind(templateType)) {
+                case "birthday": return <BirthdayEditForm data={form as BirthdayFormData} onChange={change} />
+                case "anniversary": return <AnniversaryEditForm data={form as AnniversaryFormData} onChange={change} />
+                case "bible_study": return <BibleStudyEditForm data={form as BibleStudyFormData} onChange={change} />
+                case "womens_study": return <WomensStudyEditForm data={form as WomensStudyFormData} onChange={change} />
+                case "prayer_meeting": return <PrayerMeetingEditForm data={form as PrayerMeetingFormData} onChange={change} />
+                case "shoebox_ministry": return <ShoeboxMinistryEditForm data={form as ShoeboxMinistryFormData} onChange={change} />
+                case "bulletin": {
+                  const update = (next: (prev: BulletinFormData) => BulletinFormData) => setForm<BulletinFormData>(eventTypeId, next)
+                  return <BulletinEditForm data={form as BulletinFormData} onChange={change} onWeeksChange={async (weeks) => {
+                update((prev) => ({ ...prev, weeksAhead: weeks }))
                 const supabase = createClient()
                 const baseDate = addDays(new Date(), weekOffset * 7)
                 const wkEnd = format(endOfWeek(baseDate, { weekStartsOn: 0 }), "yyyy-MM-dd")
@@ -3034,7 +2155,7 @@ export default function DashboardPage() {
                 } catch { /* promote_from column may not exist yet */ }
 
                 if (weeks <= 1) {
-                  setBulletinForm((prev) => ({ ...prev, upcomingEvents: promoItems }))
+                  update((prev) => ({ ...prev, upcomingEvents: promoItems }))
                   return
                 }
 
@@ -3061,16 +2182,18 @@ export default function DashboardPage() {
                 // Merge: promoted first, then slider items (deduped by title)
                 const promoTitles = new Set(promoItems.map((p) => p.title))
                 const merged = [...promoItems, ...sliderItems.filter((s) => !promoTitles.has(s.title))]
-                setBulletinForm((prev) => ({ ...prev, upcomingEvents: merged }))
+                update((prev) => ({ ...prev, upcomingEvents: merged }))
               }} onRefreshFromDb={() => {
-                setBulletinForm((prev) => ({
+                update((prev) => ({
                   ...prev,
                   birthdays: dbBdayEntries.map((b) => ({ name: b.name, date: b.date })),
                   anniversaries: dbAnniEntries.map((a) => ({ names: `${a.husbandName} & ${a.wifeName}`, date: a.date })),
                   events: [...dbBulletinEvents, ...prev.events.filter((e) => !dbBulletinEvents.some((ae) => ae.title === e.title))],
                 }))
-              }} />,
-              shoebox_ministry: <ShoeboxMinistryEditForm data={shoeboxMinistryForm} onChange={setShoeboxMinistryForm} />,
+              }} />
+                }
+                default: return null
+              }
             }
 
             return <>
@@ -3080,7 +2203,7 @@ export default function DashboardPage() {
               const TIcon = etIdToIcons[eventTypeId] ? getIconComponent(etIdToIcons[eventTypeId]) : DefaultIcon
               const status = getStatus(eventTypeId)
               const count = dispatchCounts[eventTypeId]
-              const hasData = hasContent[templateType]
+              const hasData = !!summaryOf[eventTypeId]?.hasContent
               const hasDraft = !!instanceIds[eventTypeId]
               const isSelected = activeCardKey === eventTypeId
 
@@ -3109,9 +2232,9 @@ export default function DashboardPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold truncate">{label}</span>
-                      {(eventCounts[templateType] ?? 0) > 1 && (
+                      {(eventCounts[eventTypeId] ?? 0) > 1 && (
                         <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                          {eventCounts[templateType]} events
+                          {eventCounts[eventTypeId]} events
                         </span>
                       )}
                       {/* Status badges */}
@@ -3167,7 +2290,7 @@ export default function DashboardPage() {
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                      {shortSummaries[templateType]}
+                      {summaryOf[eventTypeId]?.short}
                     </p>
                     {(() => {
                       const d = dispatches[eventTypeId]
@@ -3252,7 +2375,7 @@ export default function DashboardPage() {
             const templateType = tmpl.templateType
 
             // Build status indicators for the full card
-            const summaries = [...fullSummaries[templateType]]
+            const summaries = [...(summaryOf[eventTypeId]?.lines ?? [])]
             const status = getStatus(eventTypeId)
             const count = dispatchCounts[eventTypeId]
             const hasDraft = !!instanceIds[eventTypeId]
@@ -3279,17 +2402,17 @@ export default function DashboardPage() {
                 icon={etIdToIcons[eventTypeId] ? getIconComponent(etIdToIcons[eventTypeId]) : tmpl.icon}
                 status={getStatus(eventTypeId)}
                 summaryLines={summaries}
-                subject={getSubject(templateType, eventTypeId)}
+                subject={getSubject(eventTypeId)}
                 subjectPrefix={subjectPrefixes[eventTypeId] || ""}
                 scheduledAt={getScheduledAt(eventTypeId)}
-                previewHtml={getLivePreview(templateType)}
-                resourceLinks={links[templateType]}
+                previewHtml={getLivePreview(eventTypeId)}
+                resourceLinks={summaryOf[eventTypeId]?.links ?? []}
                 onQueue={() => handleQueue(eventTypeId)}
                 onSendNow={() => handleSendNow(eventTypeId)}
                 onTestSend={() => handleTestSend(eventTypeId)}
                 onSave={() => handleSaveInstance(eventTypeId)}
                 onDelete={() => handleDeleteInstance(eventTypeId)}
-                onCancel={() => handleCancelEdit(templateType)}
+                onCancel={() => handleCancelEdit(eventTypeId)}
                 onRefresh={() => handleRefreshFromTemplate(templateType, eventTypeId)}
                 saving={savingInstance === eventTypeId}
                 hasInstance={!!instanceIds[eventTypeId]}
@@ -3304,7 +2427,7 @@ export default function DashboardPage() {
                 onAdditionalRecipientsChange={(v) => setCommOptions((prev) => ({ ...prev, [eventTypeId]: { ...(prev[eventTypeId] || { mailingListId: "", smtpConfigId: "", additionalRecipients: "" }), additionalRecipients: v } }))}
                 autoFilledFrom={signupAutoFills[eventTypeId]?.formTitle ?? null}
               >
-                {editForms[templateType]}
+                {editForm(eventTypeId, templateType)}
               </WeeklyCommunicationCard>
             )
           })()}
@@ -3312,53 +2435,6 @@ export default function DashboardPage() {
           })()}
         </div>
       )}
-
-      {/* ── Schedule Dialog ───────────────────────────────────── */}
-      <Dialog
-        open={scheduleDialog.open}
-        onOpenChange={(open) =>
-          setScheduleDialog((prev) => ({ ...prev, open }))
-        }
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Schedule Dispatch</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="schedule-dt">Send Date & Time</Label>
-              <Input
-                id="schedule-dt"
-                type="datetime-local"
-                value={scheduleDialog.dateTime}
-                onChange={(e) =>
-                  setScheduleDialog((prev) => ({
-                    ...prev,
-                    dateTime: e.target.value,
-                  }))
-                }
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              The email will be queued for dispatch at the selected time.
-              You can approve it in the Dispatch Queue.
-            </p>
-          </div>
-          <DialogFooter>
-            <Button
-              onClick={confirmSchedule}
-              disabled={!scheduleDialog.dateTime || sendingType !== null}
-            >
-              {sendingType ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Clock className="size-4" data-icon="inline-start" />
-              )}
-              Confirm Schedule
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* ── Sending overlay (subtle) ──────────────────────────── */}
       {sendingType && (
