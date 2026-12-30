@@ -10,11 +10,13 @@ import {
   requireValidOrigin,
 } from '../csrf'
 
-// Mock crypto.getRandomValues
+// Predictable but different on every call
+let seed = 0
 const mockRandomValues = vi.fn((array: Uint8Array) => {
   for (let i = 0; i < array.length; i++) {
-    array[i] = i % 256
+    array[i] = (i + seed) % 256
   }
+  seed++
   return array
 })
 
@@ -61,10 +63,11 @@ describe('CSRF Protection', () => {
 
       const updatedResponse = await setCsrfCookie(response, token)
 
-      const cookie = updatedResponse.cookies.get('csrf_token')
+      const cookie = updatedResponse.cookies.get('csrf-token')
       expect(cookie).toBeDefined()
       expect(cookie?.value).toBeDefined()
-      expect(cookie?.httpOnly).toBe(true)
+      // Double-submit: the browser code must be able to read this cookie
+      expect(cookie?.httpOnly).toBe(false)
       expect(cookie?.sameSite).toBe('lax')
       expect(cookie?.path).toBe('/')
     })
@@ -78,7 +81,7 @@ describe('CSRF Protection', () => {
 
       const updatedResponse = await setCsrfCookie(response, token)
 
-      const cookie = updatedResponse.cookies.get('csrf_token')
+      const cookie = updatedResponse.cookies.get('csrf-token')
       expect(cookie?.secure).toBe(true)
 
       process.env.NODE_ENV = originalEnv
@@ -93,7 +96,7 @@ describe('CSRF Protection', () => {
 
       const updatedResponse = await setCsrfCookie(response, token)
 
-      const cookie = updatedResponse.cookies.get('csrf_token')
+      const cookie = updatedResponse.cookies.get('csrf-token')
       expect(cookie?.secure).toBe(false)
 
       process.env.NODE_ENV = originalEnv
@@ -114,7 +117,7 @@ describe('CSRF Protection', () => {
       const req = new NextRequest('http://localhost:3000/api/test', {
         method: 'POST',
         headers: {
-          Cookie: 'csrf_token=test-cookie',
+          Cookie: 'csrf-token=test-cookie',
         },
       })
 
@@ -126,7 +129,7 @@ describe('CSRF Protection', () => {
       const req = new NextRequest('http://localhost:3000/api/test', {
         method: 'POST',
         headers: {
-          Cookie: 'csrf_token=different-hash',
+          Cookie: 'csrf-token=different-hash',
           'x-csrf-token': 'test-token',
         },
       })
@@ -139,12 +142,12 @@ describe('CSRF Protection', () => {
       const token = generateCsrfToken()
       const response = NextResponse.json({})
       const updatedResponse = await setCsrfCookie(response, token)
-      const cookieValue = updatedResponse.cookies.get('csrf_token')?.value
+      const cookieValue = updatedResponse.cookies.get('csrf-token')?.value
 
       const req = new NextRequest('http://localhost:3000/api/test', {
         method: 'POST',
         headers: {
-          Cookie: `csrf_token=${cookieValue}`,
+          Cookie: `csrf-token=${cookieValue}`,
           'x-csrf-token': token,
         },
       })
@@ -172,12 +175,12 @@ describe('CSRF Protection', () => {
       const token = generateCsrfToken()
       const response = NextResponse.json({})
       const updatedResponse = await setCsrfCookie(response, token)
-      const cookieValue = updatedResponse.cookies.get('csrf_token')?.value
+      const cookieValue = updatedResponse.cookies.get('csrf-token')?.value
 
       const req = new NextRequest('http://localhost:3000/api/test', {
         method: 'POST',
         headers: {
-          Cookie: `csrf_token=${cookieValue}`,
+          Cookie: `csrf-token=${cookieValue}`,
           'x-csrf-token': token,
         },
       })
@@ -196,21 +199,21 @@ describe('CSRF Protection', () => {
 
       expect(result.token).toBeDefined()
       expect(result.token.length).toBeGreaterThan(0)
-      expect(result.response.cookies.get('csrf_token')).toBeDefined()
-      expect(result.response.headers.get('x-csrf-token')).toBe(result.token)
+      expect(result.response.cookies.get('csrf-token')).toBeDefined()
+      expect(result.response.cookies.get('csrf-token')?.value).toBe(result.token)
     })
 
     it('should not generate new token when cookie exists', async () => {
       const req = new NextRequest('http://localhost:3000', {
         headers: {
-          Cookie: 'csrf_token=existing-hash',
+          Cookie: 'csrf-token=existing-hash',
         },
       })
       const response = NextResponse.next()
 
       const result = await ensureCsrfToken(req, response)
 
-      expect(result.token).toBe('')
+      expect(result.token).toBe('existing-hash')
       expect(result.response).toBe(response)
     })
   })

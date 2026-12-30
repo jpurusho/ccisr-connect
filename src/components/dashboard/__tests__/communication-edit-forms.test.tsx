@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState, type ComponentProps } from 'react'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,9 +11,22 @@ vi.mock('@/lib/supabase/client', () => ({
 }))
 
 // Mock utils
-vi.mock('@/lib/utils', () => ({
+vi.mock('@/lib/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/utils')>()),
   formatPhone: vi.fn((phone) => phone),
 }))
+
+// The input is controlled, so typing only accumulates when the parent keeps the value
+function ControlledHostInput({ onChange, onSelect }: Omit<ComponentProps<typeof HostFamilyInput>, 'value'>) {
+  const [value, setValue] = useState('')
+  return (
+    <HostFamilyInput
+      value={value}
+      onChange={(v) => { setValue(v); onChange(v) }}
+      onSelect={onSelect}
+    />
+  )
+}
 
 describe('HostFamilyInput', () => {
   const mockSupabase = {
@@ -26,6 +39,7 @@ describe('HostFamilyInput', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mockSupabase.limit.mockResolvedValue({ data: [] })
     ;(createClient as ReturnType<typeof vi.fn>).mockReturnValue(mockSupabase)
   })
 
@@ -35,8 +49,7 @@ describe('HostFamilyInput', () => {
       const onSelect = vi.fn()
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -65,8 +78,7 @@ describe('HostFamilyInput', () => {
       const onSelect = vi.fn()
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -86,8 +98,7 @@ describe('HostFamilyInput', () => {
       const onSelect = vi.fn()
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -104,7 +115,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -126,8 +137,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -146,7 +156,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -184,8 +194,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -206,8 +215,7 @@ describe('HostFamilyInput', () => {
       const onSelect = vi.fn()
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -245,13 +253,12 @@ describe('HostFamilyInput', () => {
         members: [],
       }
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [familyData],
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -281,7 +288,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -294,8 +301,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -323,7 +329,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -336,8 +342,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -356,7 +361,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -369,8 +374,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -399,7 +403,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -412,8 +416,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -444,7 +447,7 @@ describe('HostFamilyInput', () => {
       const onChange = vi.fn()
       const onSelect = vi.fn()
 
-      mockSupabase.limit.mockResolvedValueOnce({
+      mockSupabase.limit.mockResolvedValue({
         data: [
           {
             id: '1',
@@ -457,8 +460,7 @@ describe('HostFamilyInput', () => {
       })
 
       render(
-        <HostFamilyInput
-          value=""
+        <ControlledHostInput
           onChange={onChange}
           onSelect={onSelect}
         />
@@ -487,8 +489,8 @@ describe('MemberSearchInput', () => {
   }
 
   beforeEach(() => {
-    jest.clearAllMocks()
-    ;(createClient as jest.Mock).mockReturnValue(mockSupabase)
+    vi.clearAllMocks()
+    ;(createClient as ReturnType<typeof vi.fn>).mockReturnValue(mockSupabase)
   })
 
   describe('Rendering', () => {

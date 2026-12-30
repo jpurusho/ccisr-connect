@@ -38,8 +38,14 @@ describe('GET /api/cards/preview', () => {
     })
   }
 
-  beforeEach(() => {
+  // clearAllMocks keeps return values, so one test's "rate limited" or
+  // "invalid type" would leak into the next. Restore the defaults each time.
+  beforeEach(async () => {
     vi.clearAllMocks()
+    const { rateLimitByIp } = await import('@/lib/rate-limit')
+    const { validateRequest } = await import('@/lib/validation-schemas')
+    vi.mocked(rateLimitByIp).mockReturnValue({ allowed: true, remaining: 29, resetAt: 0 })
+    vi.mocked(validateRequest).mockReturnValue({ success: true, data: { type: 'birthday' } })
   })
 
   it('should generate birthday card preview', async () => {
@@ -169,6 +175,8 @@ describe('GET /api/cards/preview', () => {
 
   it('should pass custom parameters to card builders', async () => {
     const { buildBibleStudyCard } = await import('@/lib/email/card-builder')
+    const { validateRequest } = await import('@/lib/validation-schemas')
+    vi.mocked(validateRequest).mockReturnValue({ success: true, data: { type: 'bible_study' } })
 
     const req = mockRequest({
       type: 'bible_study',

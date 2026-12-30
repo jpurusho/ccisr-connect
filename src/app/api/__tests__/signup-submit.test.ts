@@ -1,6 +1,8 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { POST } from '../signup/submit/route'
+// Must come before the route: it mocks Supabase and SMTP.
 import { mockSupabaseClient } from './setup'
+import { POST } from '../signup/submit/route'
 import { NextRequest } from 'next/server'
 
 // Mock the helper modules
@@ -197,10 +199,12 @@ describe('POST /api/signup/submit', () => {
         }
       }
       if (table === 'signup_responses') {
+        // Awaiting the query gives the form's total; .gte() is the per-IP hourly check
         return {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
-          gte: vi.fn().mockResolvedValue({ count: 10 }),
+          gte: vi.fn().mockResolvedValue({ count: 0 }),
+          then: (resolve: (value: { count: number }) => void) => resolve({ count: 10 }),
         }
       }
       return {
@@ -275,7 +279,7 @@ describe('POST /api/signup/submit', () => {
     const response = await POST(req)
     const data = await response.json()
 
-    expect(data.error).toBe('Request payload too large')
+    expect(data.error).toBe('Request too large')
     expect(response.status).toBe(413)
   })
 })

@@ -33,8 +33,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Rate limiting: 5 requests per 5 minutes per IP
-  const rateLimit = rateLimitByIp(req, {
+  // Rate limiting: 5 requests per 5 minutes per IP. The scheduled job is exempt,
+  // otherwise its sixth due email in one morning would be refused.
+  const rateLimit = isServerCall ? { allowed: true } : rateLimitByIp(req, {
     maxRequests: 5,
     windowMs: 5 * 60 * 1000,
     namespace: "dispatch-send",

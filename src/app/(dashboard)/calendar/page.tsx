@@ -45,6 +45,8 @@ import type {
   DispatchStatus,
 } from "@/types/database"
 import { inferTemplateType } from "@/lib/dashboard-types"
+import { dispatchCalendarDate } from "@/lib/emails/schedule"
+import { EMAIL_PREFIX } from "@/lib/emails/service"
 import { logAudit } from "@/lib/audit"
 import { sanitizeHtml } from "@/lib/sanitize-html"
 import { batchResolveHostFamilies } from "@/lib/queries/batch-host-families"
@@ -535,7 +537,11 @@ export default function CalendarPage() {
       seenDispatchIds.add(d.id)
 
       const isSent = d.status === "sent"
-      const dispatchDate = isSent && d.sent_at
+      // One-off emails sit on the day they went out, or are due to.
+      const isOneOff = !!d.template_type?.startsWith(EMAIL_PREFIX)
+      const dispatchDate = isOneOff
+        ? dispatchCalendarDate(d)
+        : isSent && d.sent_at
         ? new Date(d.sent_at)
         : d.week_start ? new Date(d.week_start + "T00:00:00")
         : d.scheduled_at ? new Date(d.scheduled_at)
@@ -544,7 +550,7 @@ export default function CalendarPage() {
       if (days.some((day) => isSameDay(day, dispatchDate))) {
         const typeLabel = d.template_type ? DISPATCH_LABELS[d.template_type] : null
         let title = typeLabel || d.subject
-        if (d.week_start) {
+        if (d.week_start && !isOneOff) {
           const ws = new Date(d.week_start + "T00:00:00")
           const we = addDays(ws, 6)
           const weekLabel = `${format(ws, "MMM d")}–${format(we, "d")}`

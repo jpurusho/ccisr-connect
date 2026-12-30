@@ -1,6 +1,8 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { POST } from '../dispatch/send/route'
+// Must come before the route: it mocks Supabase and SMTP.
 import { mockSupabaseClient, mockTransporter } from './setup'
+import { POST } from '../dispatch/send/route'
 import { NextRequest } from 'next/server'
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -12,7 +14,7 @@ vi.mock('@/lib/csrf', () => ({
 }))
 
 vi.mock('@/lib/auth-checks', () => ({
-  verifyAdmin: vi.fn(async () => ({ authorized: true, userId: 'admin-1' })),
+  verifyAdminFromCookies: vi.fn(async () => ({ authorized: true, userId: 'admin-1' })),
 }))
 
 vi.mock('@/lib/validation-schemas', () => ({

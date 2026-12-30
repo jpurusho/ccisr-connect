@@ -69,8 +69,8 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        expect(screen.getByText('Light')).toBeInTheDocument()
-        expect(screen.getByText('Dark')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Light theme' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Dark theme' })).toBeInTheDocument()
       })
     })
 
@@ -128,7 +128,7 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        expect(screen.getByText('Light')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Light theme' })).toBeInTheDocument()
         expect(screen.getByText('Warm')).toBeInTheDocument()
         expect(screen.getByText('Ocean')).toBeInTheDocument()
         expect(screen.getByText('Forest')).toBeInTheDocument()
@@ -145,7 +145,7 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        expect(screen.getByText('Dark')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Dark theme' })).toBeInTheDocument()
         expect(screen.getByText('GitHub Dark')).toBeInTheDocument()
         expect(screen.getByText('Midnight')).toBeInTheDocument()
         expect(screen.getByText('Aurora')).toBeInTheDocument()
@@ -160,7 +160,7 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        expect(screen.getByText('Dark')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Dark theme' })).toBeInTheDocument()
       })
 
       const darkButton = screen.getByRole('button', { name: /switch to dark theme/i })
@@ -245,7 +245,7 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        const headers = screen.getAllByText(/^(Light|Dark)$/)
+        const headers = screen.getAllByText(/^(Light|Dark)$/, { selector: 'p' })
         expect(headers).toHaveLength(2)
       })
     })
@@ -317,7 +317,7 @@ describe('ThemeToggle', () => {
       await user.click(button)
 
       await waitFor(() => {
-        expect(screen.getByText('Light')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Switch to Light theme' })).toBeInTheDocument()
       })
     })
 
@@ -332,9 +332,9 @@ describe('ThemeToggle', () => {
       await user.click(button)
       await user.click(button)
 
-      // Should end up closed (odd number of clicks)
+      // Open, close, open: an odd number of clicks leaves it open
       await waitFor(() => {
-        expect(screen.queryByText('Warm')).not.toBeInTheDocument()
+        expect(screen.getByText('Warm')).toBeInTheDocument()
       })
     })
 

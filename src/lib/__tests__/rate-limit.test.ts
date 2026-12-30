@@ -1,16 +1,7 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { getIpHash, checkRateLimit, rateLimitByIp } from '../rate-limit'
-
-// Mock crypto for consistent hashing
-vi.mock('crypto', () => ({
-  createHash: vi.fn().mockReturnValue({
-    update: vi.fn().mockReturnThis(),
-    digest: vi.fn().mockReturnValue({
-      slice: vi.fn().mockReturnValue('mocked-hash-123'),
-    }),
-  }),
-}))
 
 describe('Rate Limiting', () => {
   beforeEach(() => {
@@ -19,44 +10,26 @@ describe('Rate Limiting', () => {
   })
 
   describe('getIpHash', () => {
-    it('should extract IP from x-forwarded-for header', () => {
-      const req = new NextRequest('http://localhost:3000/api/test', {
-        headers: {
-          'x-forwarded-for': '192.168.1.1, 10.0.0.1',
-        },
-      })
+    const hashFor = (headers: Record<string, string> = {}) =>
+      getIpHash(new NextRequest('http://localhost:3000/api/test', { headers }))
 
-      const hash = getIpHash(req)
-      expect(hash).toBe('mocked-hash-123')
+    it('should return a short hex hash, not the raw IP', () => {
+      expect(hashFor({ 'x-forwarded-for': '192.168.1.1' })).toMatch(/^[0-9a-f]{16}$/)
     })
 
-    it('should extract IP from x-real-ip header when x-forwarded-for is missing', () => {
-      const req = new NextRequest('http://localhost:3000/api/test', {
-        headers: {
-          'x-real-ip': '192.168.1.1',
-        },
-      })
+    it('should use the first IP in x-forwarded-for', () => {
+      expect(hashFor({ 'x-forwarded-for': '203.0.113.1, 198.51.100.1' }))
+        .toBe(hashFor({ 'x-forwarded-for': '203.0.113.1' }))
+      expect(hashFor({ 'x-forwarded-for': '203.0.113.1' }))
+        .not.toBe(hashFor({ 'x-forwarded-for': '198.51.100.1' }))
+    })
 
-      const hash = getIpHash(req)
-      expect(hash).toBe('mocked-hash-123')
+    it('should fall back to x-real-ip when x-forwarded-for is missing', () => {
+      expect(hashFor({ 'x-real-ip': '192.168.1.1' })).toBe(hashFor({ 'x-forwarded-for': '192.168.1.1' }))
     })
 
     it('should use "unknown" when no IP headers are present', () => {
-      const req = new NextRequest('http://localhost:3000/api/test')
-
-      const hash = getIpHash(req)
-      expect(hash).toBe('mocked-hash-123')
-    })
-
-    it('should handle multiple IPs in x-forwarded-for', () => {
-      const req = new NextRequest('http://localhost:3000/api/test', {
-        headers: {
-          'x-forwarded-for': '203.0.113.1, 198.51.100.1, 192.0.2.1',
-        },
-      })
-
-      const hash = getIpHash(req)
-      expect(hash).toBe('mocked-hash-123')
+      expect(hashFor()).toBe(hashFor({ 'x-real-ip': 'unknown' }))
     })
   })
 

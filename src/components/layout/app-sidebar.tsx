@@ -13,6 +13,8 @@ import {
   Palette,
   BarChart3,
   Tag,
+  Mail,
+  AtSign,
 } from "lucide-react"
 
 import {
@@ -31,15 +33,17 @@ import { UserNav } from "@/components/layout/user-nav"
 import { APP_VERSION } from "@/lib/version"
 
 const opsItems = [
-  { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { title: "This Week", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Emails", href: "/emails", icon: Mail },
   { title: "Calendar", href: "/calendar", icon: CalendarDays },
-  { title: "Event Types", href: "/event-types", icon: Tag },
-  { title: "Members", href: "/members", icon: Users },
 ]
 
 const authoringItems = [
+  { title: "Members", href: "/members", icon: Users },
+  { title: "Mailing Lists", href: "/mailing-lists", icon: AtSign },
   { title: "Templates", href: "/templates", icon: Palette },
   { title: "Signups", href: "/signups", icon: ClipboardList },
+  { title: "Event Types", href: "/event-types", icon: Tag },
 ]
 
 const adminItems = [
@@ -102,7 +106,7 @@ export function AppSidebar() {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>Authoring</SidebarGroupLabel>
+          <SidebarGroupLabel>Manage</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {renderGroup(authoringItems)}

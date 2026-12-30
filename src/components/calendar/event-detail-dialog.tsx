@@ -703,6 +703,16 @@ export function EventDetailDialog({
                   Cancel This Week
                 </Button>
               )}
+              {event.status !== "cancelled" && !event.commType && event.eventTypeId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<Link href={`/emails?${new URLSearchParams({ event: event.eventTypeId, date: format(event.date, "yyyy-MM-dd"), title: event.title })}`} />}
+                >
+                  <Mail className="size-3.5" />
+                  Create email
+                </Button>
+              )}
               {event.status !== "cancelled" && event.commType && (
                 <Button
                   variant="outline"

@@ -34,10 +34,6 @@ import {
   Home,
   Cake,
   Clock,
-  BookOpen,
-  Heart,
-  Newspaper,
-  HandHelping,
   Mail,
   Loader2,
   ChevronLeft,
@@ -46,7 +42,6 @@ import {
   Send,
   X,
   CalendarDays,
-  Gift,
 } from "lucide-react"
 import { getIconComponent } from "@/components/ui/icon-picker"
 import { createClient } from "@/lib/supabase/client"
@@ -59,15 +54,11 @@ import {
   buildPrayerMeetingCard,
   buildBulletinCard,
   buildShoeboxMinistryCard,
-  buildCustomCard,
-  buildGenericEventCard,
   buildStyleContext,
   type BirthdayEntry,
   type AnniversaryEntry,
   type TemplateStyleSettings,
   extractCommonCardData,
-  pastelBoxHtml,
-  PASTEL_BORDER_MAP,
   type BaseCardData,
 } from "@/lib/email/card-builder"
 import { toast } from "sonner"
@@ -79,17 +70,15 @@ import {
   parse,
 } from "date-fns"
 import { getOccurrences } from "@/lib/recurrence"
-import { type SmartSectionContext, buildSmartSectionsHtml } from "@/lib/email/smart-section-builder"
-import { type VisualConfig, isSmartSection } from "@/lib/email/visual-config-types"
 import {
-  type TemplateType,
   DISPATCH_MATCHERS,
   buildEventTypeMappings,
   formatRelativeTime,
   getWeekDays,
   mapDispatchStatus,
 } from "@/lib/dashboard-types"
-import { templateRegistry, type TemplateConfig } from "@/lib/template-registry"
+import { templateRegistry } from "@/lib/template-registry"
+import { EMAIL_PREFIX } from "@/lib/emails/service"
 import { resolveSignupAutoFill, type SignupFieldMap, type AutoFillResult } from "@/lib/signup/auto-fill"
 import { getBreakStatus } from "@/lib/dashboard/break-utils"
 import { batchResolveHostFamilies } from "@/lib/queries/batch-host-families"
@@ -105,8 +94,9 @@ import { sanitizeHtml } from "@/lib/sanitize-html"
 import {
   parseBodyTemplate,
   FALLBACK_DEFAULTS,
-  SUBJECT_FALLBACKS,
   extractCommonFields,
+  pickDefaultTemplates,
+  draftOverrides,
   type BibleStudyDefaults,
   type WomensStudyDefaults,
   type PrayerMeetingDefaults,
@@ -129,13 +119,6 @@ import {
   type PrayerMeetingFormData,
   type BulletinFormData,
   type ShoeboxMinistryFormData,
-  type BaseFormData,
-  CustomSectionsEditor,
-  ResourceLinksEditor,
-  CardStyleFields,
-  FlyerSectionsEditor,
-  PastelColorPicker,
-  type FlyerSectionItem,
 } from "@/components/dashboard/communication-edit-forms"
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -223,106 +206,6 @@ function formatInfoSectionsInline(sections: unknown): string {
   return parts.join(" • ")
 }
 
-// ── Custom dashboard template form data ──────────────────────────────────
-
-interface CustomDashFormData extends BaseFormData {
-  title: string
-  subtitle: string
-  emoji: string
-  bannerImageUrl?: string
-  body: string
-  bodyHtml?: string
-  bodyBgColor?: string
-  bodyTextColor?: string
-  flyerSections: FlyerSectionItem[]
-}
-
-function buildCustomDashPreview(form: CustomDashFormData, styleSettings?: TemplateStyleSettings, visualConfig?: VisualConfig | null, ctx?: SmartSectionContext | null): string {
-  console.log('🎄 [DEBUG] buildCustomDashPreview called')
-  console.log('  Form title:', form.title)
-  console.log('  Form bannerImageUrl:', form.bannerImageUrl)
-  console.log('  Form emoji:', form.emoji)
-
-  const style = buildStyleContext(styleSettings)
-  const sz = style.sizes
-  const bodyColor = form.bodyTextColor || "#374151"
-  const formAny = form as any
-
-  // Use bodyHtml if present (rich HTML content), otherwise use body (plain text)
-  const rawBodyHtml = formAny.bodyHtml
-    ? formAny.bodyHtml
-    : (form.body ? `<p style="margin:0;font-size:${sz.body}px;line-height:1.6;white-space:pre-wrap;color:${bodyColor}">${form.body}</p>` : "")
-
-  // If visual config has smart sections and context is available, render them
-  let smartHtml = ""
-  if (visualConfig && ctx) {
-    const smartSections = visualConfig.sections.filter((s) => s.enabled && isSmartSection(s.type))
-    if (smartSections.length > 0) {
-      const enrichedCtx: SmartSectionContext = {
-        ...ctx,
-        eventTitle: form.title || "Event",
-        primaryColor: form.primaryColor || null,
-        style,
-      }
-      smartHtml = buildSmartSectionsHtml(smartSections, enrichedCtx)
-    }
-  }
-
-  // If bodyHtml is already present, use it directly (it's already styled HTML)
-  // Otherwise wrap plain text body in pastelBox
-  const finalBodyHtml = formAny.bodyHtml
-    ? formAny.bodyHtml + smartHtml
-    : ((rawBodyHtml ? pastelBoxHtml(rawBodyHtml, form.bodyBgColor, undefined, style.customPastels) : "") + smartHtml)
-
-  const cardData = {
-    title: form.title || "Announcement",
-    subtitle: form.subtitle || undefined,
-    emoji: form.emoji || undefined,
-    bannerImageUrl: form.bannerImageUrl || undefined,
-    bodyHtml: finalBodyHtml,
-    flyerSections: (form.flyerSections ?? [])
-      .filter((s) => s.imageUrl)
-      .map((s) => ({
-        imageUrl: s.imageUrl,
-        caption: s.caption || undefined,
-        captionBgColor: s.captionBgColor || undefined,
-        resourceLinks: s.resourceLinks.filter((l) => l.url),
-      })),
-    ...extractCommonCardData(form),
-  }
-
-  console.log('  Card data bannerImageUrl:', cardData.bannerImageUrl)
-  console.log('  Calling buildCustomCard...')
-
-  const html = buildCustomCard(cardData, style)
-
-  console.log('  HTML length:', html.length)
-  console.log('  Has <img> tag:', html.includes('<img'))
-  console.log('  Has banner URL:', html.includes('christmas-celebration'))
-
-  return html
-}
-
-const EMPTY_CUSTOM_FORM: CustomDashFormData = {
-  title: "",
-  subtitle: "",
-  emoji: "📋",
-  bannerImageUrl: undefined,
-  body: "",
-  bodyBgColor: undefined,
-  flyerSections: [],
-  message: "",
-  messageBgColor: undefined,
-  headerTitle: "",
-  headerSubtitle: "",
-  headerEmoji: "",
-  primaryColor: "",
-  footerVerse: "",
-  footerVerseBgColor: undefined,
-  resourceLinks: [],
-  customSections: [],
-}
-
 // ── Template visibility ──────────────────────────────────────────────────
 
 // Interface for loaded templates
@@ -343,65 +226,6 @@ interface StatCardConfig {
   color: string
   bg: string
   href: string
-}
-
-// ── Custom Template Edit Fields (extracted to reduce render-path nesting) ──
-
-function CustomEditFields({ ctId, form, onChange }: {
-  ctId: string
-  form: CustomDashFormData
-  onChange: (id: string, partial: Partial<CustomDashFormData>) => void
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="space-y-1.5">
-        <Label htmlFor={`ct-${ctId}-title`}>Card Title</Label>
-        <Input id={`ct-${ctId}-title`} value={form.title} onChange={(e) => onChange(ctId, { title: e.target.value })} />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={`ct-${ctId}-sub`}>Subtitle</Label>
-        <Input id={`ct-${ctId}-sub`} value={form.subtitle} onChange={(e) => onChange(ctId, { subtitle: e.target.value })} />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={`ct-${ctId}-emoji`}>Header Emoji</Label>
-        <Input id={`ct-${ctId}-emoji`} value={form.emoji} onChange={(e) => onChange(ctId, { emoji: e.target.value })} className="w-24 text-2xl text-center" />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={`ct-${ctId}-body`}>Message Body</Label>
-        <textarea
-          id={`ct-${ctId}-body`}
-          value={form.body}
-          onChange={(e) => onChange(ctId, { body: e.target.value })}
-          className="w-full min-h-24 rounded-md border border-input px-3 py-2 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring transition-colors"
-          placeholder="Write your message..."
-          style={form.bodyBgColor ? { backgroundColor: form.bodyBgColor, borderColor: PASTEL_BORDER_MAP[form.bodyBgColor], boxShadow: `0 0 6px ${PASTEL_BORDER_MAP[form.bodyBgColor]}50` } : undefined}
-        />
-        <PastelColorPicker value={form.bodyBgColor} onChange={(color) => onChange(ctId, { bodyBgColor: color })} />
-      </div>
-      <div className="space-y-1.5">
-        <Label>Theme Color</Label>
-        <div className="flex items-center gap-2">
-          <input type="color" value={form.primaryColor || "#6B7280"} onChange={(e) => onChange(ctId, { primaryColor: e.target.value })} className="h-8 w-12 cursor-pointer rounded border p-0.5" />
-          <span className="text-sm text-muted-foreground">{form.primaryColor || "Default"}</span>
-          {form.primaryColor && <button type="button" className="text-xs text-muted-foreground underline" onClick={() => onChange(ctId, { primaryColor: "" })}>Reset</button>}
-        </div>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={`ct-${ctId}-footer`}>Footer Verse</Label>
-        <Input
-          id={`ct-${ctId}-footer`}
-          value={form.footerVerse}
-          onChange={(e) => onChange(ctId, { footerVerse: e.target.value })}
-          style={form.footerVerseBgColor ? { backgroundColor: form.footerVerseBgColor, borderColor: PASTEL_BORDER_MAP[form.footerVerseBgColor], boxShadow: `0 0 6px ${PASTEL_BORDER_MAP[form.footerVerseBgColor]}50` } : undefined}
-        />
-        <PastelColorPicker value={form.footerVerseBgColor} onChange={(color) => onChange(ctId, { footerVerseBgColor: color })} />
-      </div>
-      <FlyerSectionsEditor sections={form.flyerSections ?? []} onChange={(flyerSections) => onChange(ctId, { flyerSections })} />
-      <CustomSectionsEditor sections={form.customSections ?? []} onChange={(sections) => onChange(ctId, { customSections: sections })} />
-      <ResourceLinksEditor links={form.resourceLinks ?? []} onChange={(links) => onChange(ctId, { resourceLinks: links })} />
-      <CardStyleFields data={form} onChange={(updated) => onChange(ctId, { ...updated })} idPrefix={`ct-${ctId}`} />
-    </div>
-  )
 }
 
 // ── Skeleton ──────────────────────────────────────────────────────────────
@@ -466,9 +290,6 @@ export default function DashboardPage() {
   // ---- Signup auto-fill tracking (keyed by event_type.id) ----
   const [signupAutoFills, setSignupAutoFills] = useState<Record<string, AutoFillResult>>({})
   const [signupLinks, setSignupLinks] = useState<Record<string, { formId: string; fieldMap: SignupFieldMap }>>({})
-
-  // ---- Smart section context (resolved per week for visual builder templates) ----
-  const [smartContext, setSmartContext] = useState<SmartSectionContext | null>(null)
 
   // ---- Dispatches (keyed by event_type.id) ----
   const [dispatches, setDispatches] = useState<Record<string, DispatchRecord | null>>({})
@@ -585,110 +406,18 @@ export default function DashboardPage() {
   const [dbAnniEntries, setDbAnniEntries] = useState<AnniversaryEntry[]>([])
   const [dbBulletinEvents, setDbBulletinEvents] = useState<{ title: string; details: string }[]>([])
 
-  // ---- Custom dashboard templates ----
-  interface DashboardCustomTemplate {
-    id: string
-    name: string
-    subject_template: string
-    color: string
-    emoji: string
-    iconName: string | null
-    defaults: Record<string, unknown>
-    linkedEventTypeId?: string | null
-    eventInfo?: {
-      eventTypeName: string
-      eventDate: string | null
-      eventTime: string | null
-      hostName: string | null
-    }
-  }
-
-  const [customDashTemplates, setCustomDashTemplates] = useState<DashboardCustomTemplate[]>([])
-
-  // ---- Generic event cards (event types with active events but no built-in card) ----
-  interface GenericCardData {
+  // ---- Events this week that have no weekly card ----
+  interface HappeningEvent {
     eventTypeId: string
-    eventTypeName: string
-    eventId: string
     title: string
+    isoDate: string
     date: string
     time: string
-    hostNames: string
-    address: string
-    topic: string
-    color: string
-    emoji?: string
   }
-  const [genericCards, setGenericCards] = useState<GenericCardData[]>([])
+  const [happening, setHappening] = useState<HappeningEvent[]>([])
 
-  // ---- Unified custom template state (one record per custom template ID) ----
-  interface CustomCardState {
-    form: CustomDashFormData
-    style: TemplateStyleSettings
-    instanceId: string | null
-    dispatch: { status: string; count: number; lastSentAt: string | null }
-    snapshot: Record<string, unknown> | null
-  }
-  const [customCards, setCustomCards] = useState<Record<string, CustomCardState>>({})
-
-  // Accessors for backward compat during transition
-  const customForms = Object.fromEntries(Object.entries(customCards).map(([k, v]) => [k, v.form]))
-  const customTemplateStyles = Object.fromEntries(Object.entries(customCards).map(([k, v]) => [k, v.style]))
-  const customInstanceIds = Object.fromEntries(Object.entries(customCards).filter(([, v]) => v.instanceId).map(([k, v]) => [k, v.instanceId!]))
-  const customDispatches = Object.fromEntries(Object.entries(customCards).map(([k, v]) => [k, v.dispatch]))
-  const customSnapshots = Object.fromEntries(Object.entries(customCards).filter(([, v]) => v.snapshot).map(([k, v]) => [k, v.snapshot!]))
-
-  function setCustomForms(updater: (prev: Record<string, CustomDashFormData>) => Record<string, CustomDashFormData>) {
-    setCustomCards((prev) => {
-      const prevForms = Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v.form]))
-      const newForms = updater(prevForms)
-      const result = { ...prev }
-      for (const [k, form] of Object.entries(newForms)) {
-        result[k] = { ...(result[k] ?? { style: {}, instanceId: null, dispatch: { status: "draft", count: 0, lastSentAt: null }, snapshot: null }), form }
-      }
-      return result
-    })
-  }
-
-  function setCustomInstanceIds(updater: (prev: Record<string, string>) => Record<string, string>) {
-    setCustomCards((prev) => {
-      const prevIds = Object.fromEntries(Object.entries(prev).filter(([, v]) => v.instanceId).map(([k, v]) => [k, v.instanceId!]))
-      const newIds = updater(prevIds)
-      const result = { ...prev }
-      for (const k of Object.keys(result)) {
-        result[k] = { ...result[k], instanceId: newIds[k] ?? null }
-      }
-      for (const [k, id] of Object.entries(newIds)) {
-        if (!result[k]) continue
-        result[k] = { ...result[k], instanceId: id }
-      }
-      return result
-    })
-  }
-
-  function setCustomDispatches(updater: (prev: Record<string, { status: string; count: number; lastSentAt: string | null }>) => Record<string, { status: string; count: number; lastSentAt: string | null }>) {
-    setCustomCards((prev) => {
-      const prevDisp = Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v.dispatch]))
-      const newDisp = updater(prevDisp)
-      const result = { ...prev }
-      for (const [k, dispatch] of Object.entries(newDisp)) {
-        if (result[k]) result[k] = { ...result[k], dispatch }
-      }
-      return result
-    })
-  }
-
-  function setCustomSnapshots(updater: (prev: Record<string, Record<string, unknown>>) => Record<string, Record<string, unknown>>) {
-    setCustomCards((prev) => {
-      const prevSnap = Object.fromEntries(Object.entries(prev).filter(([, v]) => v.snapshot).map(([k, v]) => [k, v.snapshot!]))
-      const newSnap = updater(prevSnap)
-      const result = { ...prev }
-      for (const [k, snapshot] of Object.entries(newSnap)) {
-        if (result[k]) result[k] = { ...result[k], snapshot }
-      }
-      return result
-    })
-  }
+  // ---- One-off emails with a send still to come ----
+  const [upcomingEmails, setUpcomingEmails] = useState<{ id: string; name: string; nextSend: string }[]>([])
 
   // ---- Saved form snapshots for cancel/revert (still keyed by template type for backward compat with individual forms) ----
   const [savedSnapshots, setSavedSnapshots] = useState<Record<string, Record<string, unknown>>>({})
@@ -751,10 +480,6 @@ export default function DashboardPage() {
     }
     setCardParamApplied(true)
   }, [cardParamApplied])
-
-  // Derived helpers for the unified selection
-  // selectedCard is no longer needed - use activeCardKey directly as event_type.id
-  const selectedCustomCard = activeCardKey.startsWith("custom:") ? activeCardKey.slice(7) : null
 
   // ---- Week offset for future scheduling (0 = this week, 1 = next week, etc.) ----
   const [weekOffset, setWeekOffset] = useState(0)
@@ -926,21 +651,22 @@ export default function DashboardPage() {
         // Saved template defaults (no FK join — resolve event type name in JS)
         supabase
           .from("email_templates")
-          .select("id, event_type_id, subject_template, body_template, style_settings")
+          .select("id, event_type_id, subject_template, body_template, style_settings, updated_at")
           .eq("is_default", true)
-          .returns<{ id: string; event_type_id: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null }[]>(),
+          .returns<{ id: string; event_type_id: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; updated_at: string | null }[]>(),
 
         // Event type id-to-name map (+ template link, color, icon, signup link, bulletin detail template, comm_type, info sections, visibility)
         supabase
           .from("event_types")
-          .select("id, name, icon, default_template_id, color_scheme, linked_signup_form_id, signup_field_map, bulletin_detail_template, comm_type, info_sections, show_info_in_bulletin, show_in_dashboard, display_order, icon_name, card_color")
-          .returns<{ id: string; name: string; icon: string | null; default_template_id: string | null; color_scheme: { primary: string } | null; linked_signup_form_id: string | null; signup_field_map: import("@/lib/signup/auto-fill").SignupFieldMap | null; bulletin_detail_template: string | null; comm_type: string | null; info_sections: unknown; show_info_in_bulletin: boolean; show_in_dashboard: boolean | null; display_order: number | null; icon_name: string | null; card_color: string | null }[]>(),
+          .select("id, name, icon, default_template_id, color_scheme, linked_signup_form_id, signup_field_map, bulletin_detail_template, comm_type, info_sections, show_info_in_bulletin, show_in_dashboard, display_order, icon_name, card_color, is_active")
+          .returns<{ id: string; name: string; icon: string | null; default_template_id: string | null; color_scheme: { primary: string } | null; linked_signup_form_id: string | null; signup_field_map: import("@/lib/signup/auto-fill").SignupFieldMap | null; bulletin_detail_template: string | null; comm_type: string | null; info_sections: unknown; show_info_in_bulletin: boolean; show_in_dashboard: boolean | null; display_order: number | null; icon_name: string | null; card_color: string | null; is_active: boolean }[]>(),
 
         // Composed instances: match current week, bulletin week, or recurring
         supabase
           .from("composed_instances")
           .select("id, event_type_id, template_type, form_data, subject, subject_prefix, mailing_list_id, smtp_config_id, additional_recipients, week_start, is_recurring, recur_until, updated_at")
           .eq("is_active", true)
+          .not("template_type", "like", "email:%")
           .or(`week_start.eq.${wkSunISO},and(is_recurring.eq.true,week_start.lte.${wkSunISO})`)
           .returns<{ id: string; event_type_id: string | null; template_type: string; form_data: Record<string, unknown>; subject: string; subject_prefix: string | null; mailing_list_id: string | null; smtp_config_id: string | null; additional_recipients: string | null; week_start: string | null; is_recurring: boolean; recur_until: string | null; updated_at: string }[]>(),
 
@@ -949,6 +675,7 @@ export default function DashboardPage() {
           .from("composed_instances")
           .select("event_type_id, template_type, subject, subject_prefix")
           .eq("is_active", true)
+          .not("template_type", "like", "email:%")
           .order("updated_at", { ascending: false })
           .limit(20)
           .returns<{ event_type_id: string | null; template_type: string; subject: string; subject_prefix: string | null }[]>(),
@@ -990,7 +717,7 @@ export default function DashboardPage() {
       const visibleTemplates: LoadedTemplate[] = []
 
       for (const et of (eventTypesRes.data ?? [])) {
-        if (et.show_in_dashboard === false) continue
+        if (et.show_in_dashboard === false || et.is_active === false) continue
 
         const templateType = mappedEtIdToTemplateType[et.id]
         if (!templateType) continue
@@ -1031,7 +758,7 @@ export default function DashboardPage() {
       const savedDefaults: Record<string, { subject: string; data: Record<string, unknown> }> = {}
       const loadedStyles: Record<string, TemplateStyleSettings> = {}
       if (templateDefaultsRes.data) {
-        for (const t of templateDefaultsRes.data) {
+        for (const t of pickDefaultTemplates(templateDefaultsRes.data)) {
           const templateType = mappedEtIdToTemplateType[t.event_type_id]
           if (!templateType) continue
           const parsed = parseBodyTemplate(templateType, t.body_template)
@@ -1111,8 +838,12 @@ export default function DashboardPage() {
       setInstanceUpdatedAt(resolvedInstanceUpdatedAt)
 
       // Priority: composed instance > template defaults > hardcoded fallbacks
+      // A draft holds only what was changed for this week, layered over the template.
       const resolve = (ciKey: string, etKey: string, fallbackKey?: string): CommonCardFields & Record<string, unknown> =>
-        (composedMapByTemplateType[ciKey]?.form_data ?? savedDefaults[etKey]?.data ?? (fallbackKey ? FALLBACK_DEFAULTS[fallbackKey].data : {})) as CommonCardFields & Record<string, unknown>
+        ({
+          ...(savedDefaults[etKey]?.data ?? (fallbackKey ? FALLBACK_DEFAULTS[fallbackKey].data : {})),
+          ...(composedMapByTemplateType[ciKey]?.form_data ?? {}),
+        }) as CommonCardFields & Record<string, unknown>
 
       const bsDef = resolve("bible_study", "bible_study", "bible_study") as BibleStudyDefaults
       const wsDef = resolve("womens_study", "womens_study", "womens_study") as WomensStudyDefaults
@@ -1513,48 +1244,50 @@ export default function DashboardPage() {
       }
 
       const pmCommon = extractCommonFields(pmDef)
+
+      // Hosts are resolved fresh whether or not there is a draft.
+      let pmHostData = { hostName: pmDef.hostNames ?? "TBD", address: pmDef.address ?? "TBD", city: pmDef.city ?? "", phone: pmDef.phone ?? "" }
+
+      // Try signup auto-fill first
+      const pmSignup = etSignupLinks["prayer_meeting"]
+      if (pmSignup && pmDate) {
+        const pmAutoFill = await resolveSignupAutoFill(pmSignup.formId, pmSignup.fieldMap, pmDate)
+        if (pmAutoFill.source === "signup") {
+          pmHostData = {
+            hostName: pmAutoFill.hostName ?? "TBD",
+            address: pmAutoFill.address ?? "TBD",
+            city: pmAutoFill.city ?? "",
+            phone: pmAutoFill.phone ?? "",
+          }
+          autoFills["prayer_meeting"] = pmAutoFill
+        }
+      }
+
+      // Instance/event host_family_id is authoritative
+      if (pmInstance?.host_family_id) {
+        pmHostData = getHostFamilyInfo(pmInstance.host_family_id)
+      } else if (pmHostData.hostName === "TBD") {
+        if (pmEvent?.host_family_id) {
+          const expired = pmEvent.host_until ? new Date(pmEvent.host_until + "T23:59:59") < new Date() : false
+          if (!expired) pmHostData = getHostFamilyInfo(pmEvent.host_family_id)
+        }
+      }
+      if (pmInstance?.location_override) pmHostData.address = pmInstance.location_override
+
       if (hasPmDraft) {
         const fd = composedMapByTemplateType["prayer_meeting"].form_data as Record<string, unknown>
         setPrayerMeetingForm({
           date: pmOnBreak ? pmBreakMessage : (pmDateStr ?? (pmEvent ? "Not scheduled this week" : (fd.date as string) ?? "")),
           time: pmTimeStr ?? ((fd.time as string) ?? pmDef.time ?? "6:00 PM"),
-          hostNames: (fd.hostNames as string) ?? pmDef.hostNames ?? "TBD",
-          address: (fd.address as string) ?? pmDef.address ?? "TBD",
-          city: (fd.city as string) ?? pmDef.city ?? "",
-          phone: (fd.phone as string) ?? pmDef.phone ?? "",
+          hostNames: (fd.hostNames as string) ?? (pmOnBreak ? "" : pmHostData.hostName),
+          address: (fd.address as string) ?? (pmOnBreak ? "" : pmHostData.address),
+          city: (fd.city as string) ?? (pmOnBreak ? "" : pmHostData.city),
+          phone: (fd.phone as string) ?? (pmOnBreak ? "" : pmHostData.phone),
           dinnerNote: (fd.dinnerNote as string) ?? pmDef.dinnerNote ?? "",
           signupLink: (fd.signupLink as string) ?? pmDef.signupLink ?? "",
           ...pmCommon,
         })
       } else {
-        let pmHostData = { hostName: pmDef.hostNames ?? "TBD", address: pmDef.address ?? "TBD", city: pmDef.city ?? "", phone: pmDef.phone ?? "" }
-
-        // Try signup auto-fill first
-        const pmSignup = etSignupLinks["prayer_meeting"]
-        if (pmSignup && pmDate) {
-          const pmAutoFill = await resolveSignupAutoFill(pmSignup.formId, pmSignup.fieldMap, pmDate)
-          if (pmAutoFill.source === "signup") {
-            pmHostData = {
-              hostName: pmAutoFill.hostName ?? "TBD",
-              address: pmAutoFill.address ?? "TBD",
-              city: pmAutoFill.city ?? "",
-              phone: pmAutoFill.phone ?? "",
-            }
-            autoFills["prayer_meeting"] = pmAutoFill
-          }
-        }
-
-        // Instance/event host_family_id is authoritative
-        if (pmInstance?.host_family_id) {
-          pmHostData = getHostFamilyInfo(pmInstance.host_family_id)
-        } else if (pmHostData.hostName === "TBD") {
-          if (pmEvent?.host_family_id) {
-            const expired = pmEvent.host_until ? new Date(pmEvent.host_until + "T23:59:59") < new Date() : false
-            if (!expired) pmHostData = getHostFamilyInfo(pmEvent.host_family_id)
-          }
-        }
-        if (pmInstance?.location_override) pmHostData.address = pmInstance.location_override
-
         setPrayerMeetingForm({
           date: pmOnBreak ? pmBreakMessage : (pmDateStr ?? pmDef.date ?? ""),
           time: pmTimeStr ?? pmDef.time ?? "6:00 PM",
@@ -1902,258 +1635,59 @@ export default function DashboardPage() {
         })
       }
 
-      // ---- Generic event cards (non-built-in event types with occurrences this week) ----
-      const builtinTemplateTypes = new Set<string>(["birthday", "anniversary", "bible_study", "womens_study", "prayer_meeting", "bulletin", "shoebox_ministry"])
-      // Event types that have a linked custom template already get their own card
-      const etIdsWithCustomTemplate = new Set(
-        (eventTypesRes.data ?? []).filter((et) => et.default_template_id).map((et) => et.id)
-      )
-      const resolvedGenericCards: GenericCardData[] = []
+      // ---- Happening this week: events that have no weekly card of their own ----
+      const weeklyTypes = new Set(["birthday", "anniversary", "bible_study", "womens_study", "prayer_meeting", "bulletin", "shoebox_ministry"])
+      const found: HappeningEvent[] = []
 
       for (const evt of activeEvents) {
-        const etTemplateType = mappedEtIdToTemplateType[evt.event_type_id] ?? ""
-        // Skip if this event belongs to a built-in template type
-        if (builtinTemplateTypes.has(etTemplateType)) continue
-        // Skip if this event type has a custom template (already shown as custom card)
-        if (etIdsWithCustomTemplate.has(evt.event_type_id)) continue
-        // Skip if there's already a generic card for this event type
-        if (resolvedGenericCards.some((g) => g.eventTypeId === evt.event_type_id)) continue
+        if (weeklyTypes.has(mappedEtIdToTemplateType[evt.event_type_id] ?? "")) continue
 
-        // Resolve occurrences for recurring events
         let occDate: Date | null = null
-        let instForOcc: typeof weekInstances[0] | undefined
-
+        let inst: typeof weekInstances[0] | undefined
         if (evt.recurrence_rule) {
           const occs = getOccurrences(evt.recurrence_rule, wkSun, wkSat)
           if (occs.length > 0) {
             occDate = occs[0]
-            instForOcc = weekInstances.find((i) => i.event_id === evt.id && i.instance_date === format(occs[0], "yyyy-MM-dd"))
+            inst = weekInstances.find((i) => i.event_id === evt.id && i.instance_date === format(occs[0], "yyyy-MM-dd"))
           }
         } else {
-          // One-time / date-range events
           const evtStart = evt.start_date ? new Date(evt.start_date + "T00:00:00") : null
           const evtEnd = evt.end_date ? new Date(evt.end_date + "T00:00:00") : evtStart
-          instForOcc = weekInstances.find((i) => i.event_id === evt.id)
-          if (instForOcc) {
-            occDate = new Date(instForOcc.instance_date + "T00:00:00")
-          } else if (evtStart && evtEnd && evtStart <= wkSat && evtEnd >= wkSun) {
-            occDate = evtStart >= wkSun ? evtStart : wkSun
-          }
+          inst = weekInstances.find((i) => i.event_id === evt.id)
+          if (inst) occDate = new Date(inst.instance_date + "T00:00:00")
+          else if (evtStart && evtEnd && evtStart <= wkSat && evtEnd >= wkSun) occDate = evtStart >= wkSun ? evtStart : wkSun
         }
+        if (!occDate || inst?.status === "cancelled") continue
 
-        if (!occDate) continue
+        const isoDate = format(occDate, "yyyy-MM-dd")
+        if (isEventOnBreak(evt.id, isoDate, breaksMap).isOnBreak) continue
 
-        // Skip if cancelled
-        if (instForOcc?.status === "cancelled") continue
-
-        // Check for breaks
-        const occDateStr = format(occDate, "yyyy-MM-dd")
-        const { data: breakRows } = await supabase
-          .from("event_breaks")
-          .select("id")
-          .eq("event_id", evt.id)
-          .lte("start_date", occDateStr)
-          .gte("end_date", occDateStr)
-          .limit(1)
-        if (breakRows && breakRows.length > 0) continue
-
-        // Resolve host info
-        let hostName = ""
-        let address = ""
-        if (instForOcc?.host_family_id) {
-          const hf = getHostFamilyInfo(instForOcc.host_family_id)
-          hostName = hf.hostName !== "TBD" ? hf.hostName : ""
-          address = hf.address !== "TBD" ? hf.address : ""
-        } else if (evt.host_family_id) {
-          const expired = evt.host_until ? new Date(evt.host_until + "T23:59:59") < new Date() : false
-          if (!expired) {
-            const hf = getHostFamilyInfo(evt.host_family_id)
-            hostName = hf.hostName !== "TBD" ? hf.hostName : ""
-            address = hf.address !== "TBD" ? hf.address : ""
-          }
-        }
-        if (instForOcc?.location_override) address = instForOcc.location_override
-
-        const eventType = (eventTypesRes.data ?? []).find((et) => et.id === evt.event_type_id)
-        const etColor = eventType?.color_scheme?.primary || "#6B7280"
-        const etIcon = eventType?.icon || undefined
-        const timeStr = instForOcc?.instance_time ? formatTime(instForOcc.instance_time) : (evt.default_time ? formatTime(evt.default_time) : "")
-
-        resolvedGenericCards.push({
+        const time = inst?.instance_time ?? evt.default_time
+        found.push({
           eventTypeId: evt.event_type_id,
-          eventTypeName: mappedEtIdToName[evt.event_type_id] || evt.title,
-          eventId: evt.id,
           title: evt.title,
+          isoDate,
           date: format(occDate, "EEEE, MMMM do"),
-          time: timeStr,
-          hostNames: hostName,
-          address: address,
-          topic: evt.description ?? "",
-          color: etColor,
-          emoji: etIcon,
+          time: time ? formatTime(time) : "",
         })
       }
-      setGenericCards(resolvedGenericCards)
+      found.sort((a, b) => a.isoDate.localeCompare(b.isoDate))
+      setHappening(found)
 
-      // ---- Custom dashboard templates ----
-      const { data: customTmplsRaw } = await supabase
-        .from("email_templates")
-        .select("*")
-        .eq("is_default", false)
-        .order("name")
-        .returns<{ id: string; name: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; is_active?: boolean; event_type_id?: string | null }[]>()
-      const customTmpls = (customTmplsRaw ?? []).filter((ct) => ct.is_active !== false)
-
-      const dashCustom: DashboardCustomTemplate[] = []
-      const customFormInit: Record<string, CustomDashFormData> = {}
-      const customInstIds: Record<string, string> = {}
-      const customSubjOvr: Record<string, string> = {}
-      const loadedCustomStyles: Record<string, TemplateStyleSettings> = {}
-
-      console.log('🎄 [DEBUG] Loading custom templates...')
-      console.log('  Count:', customTmpls?.length)
-      console.log('  Names:', customTmpls?.map(t => t.name).join(', '))
-
-      for (const ct of customTmpls ?? []) {
-        const ctKey = `custom:${ct.id}`
-        let parsed: Record<string, unknown> = {}
-        try { parsed = JSON.parse(ct.body_template) } catch { /* ignore */ }
-
-        dashCustom.push({
-          id: ct.id,
-          name: ct.name,
-          subject_template: ct.subject_template,
-          color: (parsed.primaryColor as string) || "#6B7280",
-          emoji: (parsed.emoji as string) || "📋",
-          iconName: null,
-          defaults: parsed,
-        })
-        if (ct.style_settings) loadedCustomStyles[ct.id] = ct.style_settings as TemplateStyleSettings
-
-        // Look for composed_instance by event_type_id if template has one, otherwise fall back to legacy key
-        console.log('🎄 [DEBUG] Looking up composed_instance for template:', ct.name)
-        console.log('  Template ID:', ct.id)
-        console.log('  Template event_type_id:', (ct as any).event_type_id)
-        console.log('  Trying key:', (ct as any).event_type_id || ctKey)
-        console.log('  Available keys in composedMap:', Object.keys(composedMap).slice(0, 5))
-        const ci = (ct as any).event_type_id ? composedMap[(ct as any).event_type_id] : composedMap[ctKey]
-        console.log('  Found CI?', !!ci)
-        if (ci) {
-          const fd = ci.form_data as Record<string, unknown>
-          console.log('🎄 [DEBUG] Loading custom form from composed_instance:', ct.id)
-          console.log('  bannerImageUrl in DB:', fd.bannerImageUrl)
-          customFormInit[ct.id] = {
-            title: (fd.title as string) ?? (parsed.title as string) ?? ct.name,
-            subtitle: (fd.subtitle as string) ?? (parsed.subtitle as string) ?? "",
-            emoji: (fd.emoji as string) ?? (parsed.emoji as string) ?? "📋",
-            bannerImageUrl: (fd.bannerImageUrl as string) || undefined,
-            body: (fd.body as string) ?? (parsed.body as string) ?? "",
-            bodyHtml: (fd.bodyHtml as string) || undefined,
-            bodyBgColor: (fd.bodyBgColor as string) || (parsed.bodyBgColor as string) || undefined,
-            footerVerse: (fd.footerVerse as string) ?? (parsed.footerVerse as string) ?? "",
-            footerVerseBgColor: (fd.footerVerseBgColor as string) || (parsed.footerVerseBgColor as string) || undefined,
-            message: (fd.message as string) ?? "",
-            messageBgColor: (fd.messageBgColor as string) || undefined,
-            headerTitle: (fd.headerTitle as string) ?? "",
-            headerSubtitle: (fd.headerSubtitle as string) ?? "",
-            headerEmoji: (fd.headerEmoji as string) ?? "",
-            primaryColor: (fd.primaryColor as string) || (parsed.primaryColor as string) || "",
-            resourceLinks: (fd.resourceLinks as BaseFormData["resourceLinks"]) ?? (parsed.resourceLinks as BaseFormData["resourceLinks"]) ?? [],
-            customSections: ((fd.customSections as BaseFormData["customSections"])?.length ? (fd.customSections as BaseFormData["customSections"]) : (parsed.customSections as BaseFormData["customSections"])) ?? [],
-            flyerSections: ((fd.flyerSections as FlyerSectionItem[])?.length ? (fd.flyerSections as FlyerSectionItem[]) : (parsed.flyerSections as FlyerSectionItem[])) ?? [],
-          }
-          console.log('  bannerImageUrl in form:', customFormInit[ct.id].bannerImageUrl)
-          customInstIds[ct.id] = ci.id
-          if (ci.subject) customSubjOvr[ct.id] = ci.subject
-        } else {
-          customFormInit[ct.id] = {
-            ...EMPTY_CUSTOM_FORM,
-            title: (parsed.title as string) || ct.name,
-            subtitle: (parsed.subtitle as string) || "",
-            emoji: (parsed.emoji as string) || "📋",
-            body: (parsed.body as string) || "",
-            bodyBgColor: (parsed.bodyBgColor as string) || undefined,
-            footerVerse: (parsed.footerVerse as string) || "",
-            footerVerseBgColor: (parsed.footerVerseBgColor as string) || undefined,
-            primaryColor: (parsed.primaryColor as string) || "",
-            resourceLinks: (parsed.resourceLinks as BaseFormData["resourceLinks"]) ?? [],
-            customSections: (parsed.customSections as BaseFormData["customSections"]) ?? [],
-            flyerSections: (parsed.flyerSections as FlyerSectionItem[]) ?? [],
-          }
-        }
+      // ---- Upcoming one-off emails (not tied to the week being viewed) ----
+      const { data: queuedEmails } = await supabase
+        .from("dispatch_queue")
+        .select("template_type, subject, scheduled_at")
+        .like("template_type", `${EMAIL_PREFIX}%`)
+        .in("status", ["pending", "previewed", "approved"])
+        .order("scheduled_at")
+        .returns<{ template_type: string; subject: string; scheduled_at: string }[]>()
+      const nextById = new Map<string, { id: string; name: string; nextSend: string }>()
+      for (const q of queuedEmails ?? []) {
+        const id = q.template_type.slice(EMAIL_PREFIX.length)
+        if (!nextById.has(id)) nextById.set(id, { id, name: q.subject, nextSend: q.scheduled_at })
       }
-
-      const customCommOpts: Record<string, { mailingListId: string; smtpConfigId: string; additionalRecipients: string }> = {}
-      for (const ct of dashCustom) {
-        const ci = composedMapByTemplateType[`custom:${ct.id}`]
-        customCommOpts[ct.id] = {
-          mailingListId: ci?.mailing_list_id || "",
-          smtpConfigId: ci?.smtp_config_id || "",
-          additionalRecipients: ci?.additional_recipients || "",
-        }
-      }
-
-      // ---- Enrich custom templates with linked event data ----
-      for (const ct of dashCustom) {
-        const linkedEt = (eventTypesRes.data ?? []).find((et) => et.default_template_id === ct.id)
-        if (!linkedEt) continue
-        ct.linkedEventTypeId = linkedEt.id
-        const linkedEvents = activeEvents.filter((e) => e.event_type_id === linkedEt.id)
-        const linkedColor = linkedEt.color_scheme?.primary
-        if (linkedColor) ct.color = linkedColor
-        if (linkedEt.icon) ct.iconName = linkedEt.icon
-
-        for (const evt of linkedEvents) {
-          let occ: Date | null = null
-          if (evt.recurrence_rule) {
-            const occs = getOccurrences(evt.recurrence_rule, wkSun, wkSat)
-            if (occs.length > 0) occ = occs[0]
-          } else if (evt.start_date) {
-            const sd = new Date(evt.start_date + "T00:00:00")
-            if (sd >= wkSun && sd <= wkSat) occ = sd
-          }
-          if (!occ) continue
-          {
-            const dateStr = format(occ, "yyyy-MM-dd")
-            const inst = weekInstances.find((i) => i.event_id === evt.id && i.instance_date === dateStr)
-            let hostName: string | null = null
-            if (inst?.host_family_id) {
-              const hf = getHostFamilyInfo(inst.host_family_id)
-              hostName = hf.hostName !== "TBD" ? hf.hostName : null
-            } else if (evt.host_family_id) {
-              const expired = evt.host_until ? new Date(evt.host_until + "T23:59:59") < new Date() : false
-              if (!expired) {
-                const hf = getHostFamilyInfo(evt.host_family_id)
-                hostName = hf.hostName !== "TBD" ? hf.hostName : null
-              }
-            }
-            ct.eventInfo = {
-              eventTypeName: linkedEt.name,
-              eventDate: format(occ, "EEEE, MMMM do"),
-              eventTime: inst?.instance_time ? formatTime(inst.instance_time) : (evt.default_time ? formatTime(evt.default_time) : null),
-              hostName,
-            }
-            break
-          }
-        }
-        if (!ct.eventInfo) {
-          ct.eventInfo = { eventTypeName: linkedEt.name, eventDate: null, eventTime: null, hostName: null }
-        }
-      }
-
-      setCustomDashTemplates(dashCustom)
-      // Build unified custom card state in one pass
-      const unifiedCustom: Record<string, CustomCardState> = {}
-      for (const ct of dashCustom) {
-        unifiedCustom[ct.id] = {
-          form: customFormInit[ct.id] ?? { ...EMPTY_CUSTOM_FORM },
-          style: (loadedCustomStyles[ct.id] ?? {}) as TemplateStyleSettings,
-          instanceId: customInstIds[ct.id] ?? null,
-          dispatch: { status: "draft", count: 0, lastSentAt: null },
-          snapshot: customFormInit[ct.id] ? structuredClone(customFormInit[ct.id] as unknown as Record<string, unknown>) : null,
-        }
-      }
-      setCustomCards(unifiedCustom)
+      setUpcomingEmails([...nextById.values()])
 
       // ---- Mailing lists + SMTP configs ----
       setMailingLists(mailingListsRes.data ?? [])
@@ -2290,53 +1824,13 @@ export default function DashboardPage() {
         }
       }
 
-      setCommOptions({ ...prefilledOptions, ...customCommOpts })
-      setSubjectOverrides({ ...resolvedSubjects, ...instanceSubjectOverrides, ...customSubjOvr })
+      setCommOptions(prefilledOptions)
+      setSubjectOverrides({ ...resolvedSubjects, ...instanceSubjectOverrides })
       setSubjectPrefixes((prev) => ({ ...prev, ...resolvedPrefixes, ...instancePrefixOverrides }))
 
-      // Match dispatches for custom templates
-      const customDispInfo: Record<string, { status: string; count: number; lastSentAt: string | null }> = {}
-      for (const ct of dashCustom) {
-        const ctKey = `custom:${ct.id}`
-        let dCount = 0
-        let dStatus = "draft"
-        let lastSent: string | null = null
-        for (const d of weekDispatches) {
-          if (d.template_type === ctKey) {
-            dCount++
-            if (dCount === 1) dStatus = mapDispatchStatus(d.status)
-            if (d.sent_at && (!lastSent || d.sent_at > lastSent)) lastSent = d.sent_at
-          }
-        }
-        customDispInfo[ct.id] = { status: dStatus, count: dCount, lastSentAt: lastSent }
-      }
-      // Merge dispatch info into unified custom state
-      setCustomCards((prev) => {
-        const result = { ...prev }
-        for (const [id, info] of Object.entries(customDispInfo)) {
-          if (result[id]) result[id] = { ...result[id], dispatch: info }
-        }
-        return result
-      })
       setSignupAutoFills(autoFills as Record<string, AutoFillResult>)
       setSignupLinks(etSignupLinks)
 
-      // Build smart section context from resolved week data
-      setSmartContext({
-        eventTitle: "",
-        eventDate: null,
-        eventTime: null,
-        topic: null,
-        locations: [],
-        virtual: null,
-        birthdays: bdayEntries.map((b) => ({ name: b.name, date: b.date })),
-        anniversaries: anniEntries.map((a) => ({ names: `${a.husbandName} & ${a.wifeName}`, date: a.date })),
-        helpers: [],
-        upcomingEvents: [],
-        weekLabel: wl,
-        primaryColor: null,
-        style: null,
-      })
     } catch (err) {
       console.error("Dashboard fetch error:", err)
       setError(
@@ -2684,7 +2178,7 @@ export default function DashboardPage() {
         name: templateName,
         subject: baseSubject,  // Store ONLY base subject (no prefix)
         subject_prefix: subjectPrefixes[eventTypeIdOrTemplateType] || null,  // Store prefix separately
-        form_data: getFormData(templateType),
+        form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
         mailing_list_id: commOptions[eventTypeIdOrTemplateType].mailingListId || null,
         smtp_config_id: commOptions[eventTypeIdOrTemplateType].smtpConfigId || null,
         additional_recipients: commOptions[eventTypeIdOrTemplateType].additionalRecipients || null,
@@ -2914,7 +2408,7 @@ export default function DashboardPage() {
           name: templateName,
           subject: baseSubject,  // Store base subject WITHOUT prefix
           subject_prefix: subjectPrefixes[eventTypeId] || null,  // Store prefix separately
-          form_data: getFormData(templateType),
+          form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
           mailing_list_id: opts.mailingListId || null,
           smtp_config_id: opts.smtpConfigId || null,
           additional_recipients: opts.additionalRecipients.trim() || null,
@@ -2992,7 +2486,7 @@ export default function DashboardPage() {
         name: templateName,
         subject: baseSubject,  // Store base subject WITHOUT prefix
         subject_prefix: subjectPrefixes[eventTypeIdOrTemplateType] || null,  // Store prefix separately
-        form_data: getFormData(templateType),
+        form_data: draftOverrides(getFormData(templateType), savedTemplateData[templateType]),
         mailing_list_id: opts.mailingListId || null,
         smtp_config_id: opts.smtpConfigId || null,
         additional_recipients: opts.additionalRecipients.trim() || null,
@@ -3182,206 +2676,6 @@ export default function DashboardPage() {
     } catch { toast.error("Test send failed") }
   }
 
-  // ---- Custom template handlers (shared logic) ----
-  async function handleCustomSendNow(ctId: string) {
-    const ct = customDashTemplates.find((t) => t.id === ctId)
-    if (!ct) return
-    const form = customForms[ctId]
-    if (!form) return
-    const vc = (ct.defaults.visualConfig as VisualConfig) ?? null
-    const html = buildCustomDashPreview(form, customTemplateStyles[ctId], vc, smartContext)
-    if (!html) { toast.error("No content"); return }
-    const opts = commOptions[ctId]
-    if (!opts?.smtpConfigId) { toast.error("Please select a Send From account first."); return }
-    if (!opts?.mailingListId && !opts?.additionalRecipients?.trim()) { toast.error("Please select a mailing list or add recipients."); return }
-
-    const ctKey = `custom:${ctId}`
-    const baseSubj = subjectOverrides[ctId] || ct.subject_template || ct.name
-    const subj = combineSubject(baseSubj, ctId)
-    setSendingType("bulletin")
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      const weekStart = format(startOfWeek(addDays(new Date(), weekOffset * 7), { weekStartsOn: 0 }), "yyyy-MM-dd")
-
-      const draftPayload = {
-        event_type_id: ct.linkedEventTypeId || null,
-        template_type: ctKey,
-        name: ct.name,
-        subject: baseSubj,  // Store base subject WITHOUT prefix
-        subject_prefix: subjectPrefixes[ctId] || null,  // Store prefix separately
-        form_data: form as unknown as Record<string, unknown>,
-        mailing_list_id: opts.mailingListId || null,
-        smtp_config_id: opts.smtpConfigId || null,
-        additional_recipients: opts.additionalRecipients?.trim() || null,
-        is_active: true,
-        week_start: weekStart,
-        is_recurring: false,
-        recur_until: null,
-        created_by: user?.id ?? null,
-      }
-      const existingId = customInstanceIds[ctId]
-      if (existingId) {
-        await supabase.from("composed_instances").update(draftPayload as never).eq("id", existingId)
-      } else {
-        const { data: newDraft } = await supabase.from("composed_instances").insert(draftPayload as never).select("id").single() as { data: { id: string } | null }
-        if (newDraft) setCustomInstanceIds((prev) => ({ ...prev, [ctId]: newDraft.id }))
-      }
-      setCustomSnapshots((prev) => ({ ...prev, [ctId]: structuredClone(form as unknown as Record<string, unknown>) }))
-
-      const { data: inserted, error } = await supabase.from("dispatch_queue").insert({
-        event_type_id: ct.linkedEventTypeId || null,
-        subject: subj,
-        body_html: html,
-        scheduled_at: new Date().toISOString(),
-        status: "sending",
-        template_type: ctKey,
-        week_start: weekStart,
-        mailing_list_id: opts.mailingListId || null,
-        smtp_config_id: opts.smtpConfigId || null,
-        additional_recipients: opts.additionalRecipients?.trim() || null,
-        created_by: user?.id ?? null,
-      } as never).select("id").single() as { data: { id: string } | null; error: { message: string } | null }
-      if (error) { toast.error(`Failed: ${error.message}`); return }
-
-      const sendRes = await fetchWithCsrf("/api/dispatch/send", {
-        method: "POST",
-        body: JSON.stringify({ dispatchId: inserted?.id }),
-      })
-      if (sendRes.ok) {
-        toast.success(`"${subj}" sent!`)
-        setCustomDispatches((prev) => ({ ...prev, [ctId]: { status: "sent", count: (prev[ctId]?.count ?? 0) + 1, lastSentAt: new Date().toISOString() } }))
-      } else {
-        toast.error("Send failed. Check Settings → Dispatch Queue.")
-      }
-    } finally { setSendingType(null) }
-  }
-
-  async function handleCustomQueue(ctId: string) {
-    const ct = customDashTemplates.find((t) => t.id === ctId)
-    if (!ct) return
-    const form = customForms[ctId]
-    if (!form) return
-    const vc = (ct.defaults.visualConfig as VisualConfig) ?? null
-    const html = buildCustomDashPreview(form, customTemplateStyles[ctId], vc, smartContext)
-    if (!html) { toast.error("No content"); return }
-    const opts = commOptions[ctId]
-    if (!opts?.smtpConfigId) { toast.error("Please select a Send From account first."); return }
-    if (!opts?.mailingListId && !opts?.additionalRecipients?.trim()) { toast.error("Please select a mailing list or add recipients."); return }
-
-    const ctKey = `custom:${ctId}`
-    const baseSubj = subjectOverrides[ctId] || ct.subject_template || ct.name
-    const subj = combineSubject(baseSubj, ctId)
-    setSendingType("bulletin")
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      const weekStart = format(startOfWeek(addDays(new Date(), weekOffset * 7), { weekStartsOn: 0 }), "yyyy-MM-dd")
-
-      const draftPayload = {
-        event_type_id: ct.linkedEventTypeId || null,
-        template_type: ctKey,
-        name: ct.name,
-        subject: baseSubj,  // Store base subject WITHOUT prefix
-        subject_prefix: subjectPrefixes[ctId] || null,  // Store prefix separately
-        form_data: form as unknown as Record<string, unknown>,
-        mailing_list_id: opts.mailingListId || null,
-        smtp_config_id: opts.smtpConfigId || null,
-        additional_recipients: opts.additionalRecipients?.trim() || null,
-        is_active: true,
-        week_start: weekStart,
-        is_recurring: false,
-        recur_until: null,
-        created_by: user?.id ?? null,
-      }
-      const existingId = customInstanceIds[ctId]
-      if (existingId) {
-        await supabase.from("composed_instances").update(draftPayload as never).eq("id", existingId)
-      } else {
-        const { data: newDraft } = await supabase.from("composed_instances").insert(draftPayload as never).select("id").single() as { data: { id: string } | null }
-        if (newDraft) setCustomInstanceIds((prev) => ({ ...prev, [ctId]: newDraft.id }))
-      }
-      setCustomSnapshots((prev) => ({ ...prev, [ctId]: structuredClone(form as unknown as Record<string, unknown>) }))
-
-      const { error } = await supabase.from("dispatch_queue").insert({
-        event_type_id: ct.linkedEventTypeId || null,
-        subject: subj,
-        body_html: html,
-        scheduled_at: new Date().toISOString(),
-        status: "pending",
-        template_type: ctKey,
-        week_start: weekStart,
-        mailing_list_id: opts.mailingListId || null,
-        smtp_config_id: opts.smtpConfigId || null,
-        additional_recipients: opts.additionalRecipients?.trim() || null,
-        created_by: user?.id ?? null,
-      } as never)
-      if (error) { toast.error(`Failed to queue: ${error.message}`); return }
-      toast.success(`"${subj}" queued for review. Approve it in Dispatch.`)
-      setCustomDispatches((prev) => ({ ...prev, [ctId]: { status: "scheduled", count: (prev[ctId]?.count ?? 0) + 1, lastSentAt: null } }))
-    } finally { setSendingType(null) }
-  }
-
-  async function handleCustomSave(ctId: string) {
-    const ct = customDashTemplates.find((t) => t.id === ctId)
-    if (!ct) return
-    const form = customForms[ctId]
-    if (!form) return
-    const ctKey = `custom:${ctId}`
-    const baseSubj = subjectOverrides[ctId] || ct.subject_template || ct.name
-    const subj = combineSubject(baseSubj, ctId)
-    setSavingInstance("bulletin")
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      const weekStart = format(startOfWeek(addDays(new Date(), weekOffset * 7), { weekStartsOn: 0 }), "yyyy-MM-dd")
-      const opts = commOptions[ctId]
-      const payload = {
-        event_type_id: ct.linkedEventTypeId || null,
-        template_type: ctKey,
-        name: ct.name,
-        subject: subj,
-        form_data: form as unknown as Record<string, unknown>,
-        mailing_list_id: opts?.mailingListId || null,
-        smtp_config_id: opts?.smtpConfigId || null,
-        additional_recipients: opts?.additionalRecipients?.trim() || null,
-        is_active: true,
-        week_start: weekStart,
-        is_recurring: false,
-        recur_until: null,
-        created_by: user?.id ?? null,
-      }
-      const existingId = customInstanceIds[ctId]
-      if (existingId) {
-        const { error } = await supabase.from("composed_instances").update(payload as never).eq("id", existingId)
-        if (error) toast.error(`Save failed: ${error.message}`)
-        else toast.success(`${ct.name} draft saved`)
-      } else {
-        const { data: ins, error } = await supabase.from("composed_instances").insert(payload as never).select("id").single() as { data: { id: string } | null; error: { message: string } | null }
-        if (error) toast.error(`Save failed: ${error.message}`)
-        else {
-          toast.success(`${ct.name} draft saved`)
-          if (ins) setCustomInstanceIds((prev) => ({ ...prev, [ctId]: ins.id }))
-        }
-      }
-      setCustomSnapshots((prev) => ({ ...prev, [ctId]: structuredClone(form as unknown as Record<string, unknown>) }))
-    } finally { setSavingInstance(null) }
-  }
-
-  async function handleCustomDelete(ctId: string) {
-    const ct = customDashTemplates.find((t) => t.id === ctId)
-    const id = customInstanceIds[ctId]
-    if (!id || !confirm(`Delete the saved ${ct?.name ?? "custom"} draft?`)) return
-    const supabase = createClient()
-    await supabase.from("composed_instances").delete().eq("id", id)
-    setCustomInstanceIds((prev) => { const n = { ...prev }; delete n[ctId]; return n })
-    toast.success(`${ct?.name ?? "Custom"} draft deleted`)
-  }
-
-  function updateCustomForm(ctId: string, partial: Partial<CustomDashFormData>) {
-    setCustomForms((prev) => ({ ...prev, [ctId]: { ...prev[ctId], ...partial } }))
-  }
-
   async function viewSentEmail(eventTypeIdOrTemplateType: string) {
     const d = dispatches[eventTypeIdOrTemplateType]
     if (!d?.body_html) return
@@ -3400,34 +2694,6 @@ export default function DashboardPage() {
       smtpFrom = smtp?.from_email ?? ""
     }
     setSentEmailPreview({ subject: d.subject, html: d.body_html, sentAt: d.sent_at ?? undefined, mailingListName, recipientCount, smtpFrom, additionalRecipients: d.additional_recipients ?? undefined })
-  }
-
-  function handleCustomCancel(ctId: string) {
-    const ct = customDashTemplates.find((t) => t.id === ctId)
-    if (!ct) return
-    const snap = customSnapshots[ctId]
-    if (snap) {
-      setCustomForms((prev) => ({ ...prev, [ctId]: structuredClone(snap) as unknown as CustomDashFormData }))
-    } else {
-      const parsed = ct.defaults
-      setCustomForms((prev) => ({
-        ...prev,
-        [ctId]: {
-          ...EMPTY_CUSTOM_FORM,
-          title: (parsed.title as string) || ct.name,
-          subtitle: (parsed.subtitle as string) || "",
-          emoji: (parsed.emoji as string) || "📋",
-          body: (parsed.body as string) || "",
-          bodyBgColor: (parsed.bodyBgColor as string) || undefined,
-          footerVerse: (parsed.footerVerse as string) || "",
-          footerVerseBgColor: (parsed.footerVerseBgColor as string) || undefined,
-          primaryColor: (parsed.primaryColor as string) || "",
-          resourceLinks: (parsed.resourceLinks as BaseFormData["resourceLinks"]) ?? [],
-          customSections: (parsed.customSections as BaseFormData["customSections"]) ?? [],
-          flyerSections: (parsed.flyerSections as FlyerSectionItem[]) ?? [],
-        },
-      }))
-    }
   }
 
   const handleSchedule = useCallback(
@@ -4061,86 +3327,42 @@ export default function DashboardPage() {
                 </button>
               )
             })}
-            {/* Custom template cards — in same grid */}
-            {customDashTemplates.map((ct) => {
-              const di = customDispatches[ct.id] ?? { status: "draft", count: 0 }
-              const hasDraft = !!customInstanceIds[ct.id]
-              const isSelected = selectedCustomCard === ct.id
-
-              return (
-                <button
-                  key={ct.id}
-                  onClick={() => setActiveCardKey(isSelected ? "bulletin" : `custom:${ct.id}`)}
-                  className={`relative flex items-start gap-3 rounded-xl border p-3 text-left transition-all hover:shadow-sm ${
-                    isSelected ? "ring-2 ring-offset-1 shadow-sm" : "border-border hover:border-foreground/20"
-                  }`}
-                  style={isSelected ? { borderColor: ct.color, "--tw-ring-color": ct.color } as React.CSSProperties : undefined}
-                >
-                  <div
-                    className="flex size-9 shrink-0 items-center justify-center rounded-lg text-lg"
-                    style={{ backgroundColor: ct.color + "15" }}
-                  >
-                    {ct.emoji}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold truncate">{ct.name}</span>
-                      {di.status === "sent" && di.count > 0 && (
-                        <span className="shrink-0 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                          Sent{di.count > 1 ? ` ${di.count}x` : ""}
-                        </span>
-                      )}
-                      {hasDraft && di.status === "draft" && (
-                        <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                          Draft
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                      {ct.eventInfo?.eventDate
-                        ? `${ct.eventInfo.eventDate}${ct.eventInfo.eventTime ? ` at ${ct.eventInfo.eventTime}` : ""}`
-                        : customForms[ct.id]?.title || "Custom announcement"}
-                    </p>
-                  </div>
-                  <span className="absolute right-2 top-2 size-2 rounded-full" style={{ backgroundColor: ct.color }} />
-                </button>
-              )
-            })}
-            {/* Generic event cards — auto-discovered from active events */}
-            {genericCards.map((gc) => {
-              const isSelected = activeCardKey === `generic:${gc.eventTypeId}`
-              return (
-                <button
-                  key={`generic:${gc.eventTypeId}`}
-                  onClick={() => setActiveCardKey(isSelected ? "bulletin" : `generic:${gc.eventTypeId}`)}
-                  className={`relative flex items-start gap-3 rounded-xl border p-3 text-left transition-all hover:shadow-sm ${
-                    isSelected ? "ring-2 ring-offset-1 shadow-sm" : "border-border hover:border-foreground/20"
-                  }`}
-                  style={isSelected ? { borderColor: gc.color, "--tw-ring-color": gc.color } as React.CSSProperties : undefined}
-                >
-                  <div
-                    className="flex size-9 shrink-0 items-center justify-center rounded-lg"
-                    style={{ backgroundColor: gc.color + "15", color: gc.color }}
-                  >
-                    <CalendarDays className="size-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold truncate">{gc.eventTypeName}</span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                      {gc.date}{gc.time ? ` at ${gc.time}` : ""}
-                    </p>
-                  </div>
-                  <span className="absolute right-2 top-2 size-2 rounded-full" style={{ backgroundColor: gc.color }} />
-                </button>
-              )
-            })}
           </div>
+
+          {upcomingEmails.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">Scheduled one-off emails</h2>
+              {upcomingEmails.map((e) => (
+                <Link key={e.id} href={`/emails?open=${e.id}`} className="flex min-h-[44px] items-center gap-3 rounded-xl border p-3 hover:shadow-sm">
+                  <Mail className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{e.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">Next send {format(new Date(e.nextSend), "EEE, MMM d")}</span>
+                </Link>
+              ))}
+            </section>
+          )}
+
+          {happening.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium text-muted-foreground">Also happening this week</h2>
+              {happening.map((h) => (
+                <div key={`${h.eventTypeId}:${h.title}:${h.isoDate}`} className="flex items-center gap-3 rounded-xl border border-dashed p-3">
+                  <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{h.title}</span>
+                    <span className="block text-xs text-muted-foreground">{h.date}{h.time ? ` at ${h.time}` : ""}</span>
+                  </span>
+                  <Link href={`/emails?${new URLSearchParams({ event: h.eventTypeId, date: h.isoDate, title: h.title })}`}>
+                    <Button variant="outline" size="sm" className="min-h-[44px]">Create email</Button>
+                  </Link>
+                </div>
+              ))}
+            </section>
+          )}
 
           {/* ── Settings links ── */}
           <div className="flex justify-end gap-2">
-            <Link href="/settings/event-types">
+            <Link href="/event-types">
               <Button variant="ghost" size="sm" className="text-xs text-muted-foreground gap-1">
                 <Settings2 className="size-3.5" />
                 Event Types
@@ -4155,7 +3377,7 @@ export default function DashboardPage() {
           </div>
 
           {/* ── Expanded card detail ── */}
-          {BUILTIN_TEMPLATES.find((t) => t.eventTypeId === activeCardKey) && !selectedCustomCard && (() => {
+          {BUILTIN_TEMPLATES.find((t) => t.eventTypeId === activeCardKey) && (() => {
             const tmpl = BUILTIN_TEMPLATES.find((t) => t.eventTypeId === activeCardKey)
             if (!tmpl) return null // Template not loaded yet
             const eventTypeId = tmpl.eventTypeId
@@ -4223,91 +3445,6 @@ export default function DashboardPage() {
               </WeeklyCommunicationCard>
             )
           })()}
-        {/* ── Custom Template Expanded Card ── */}
-        {selectedCustomCard && (() => {
-          const ct = customDashTemplates.find((t) => t.id === selectedCustomCard)
-          if (!ct) return null
-          const form = customForms[ct.id]
-          if (!form) return null
-          const di = customDispatches[ct.id] ?? { status: "draft", count: 0 }
-          const vc = (ct.defaults.visualConfig as VisualConfig) ?? null
-          const preview = buildCustomDashPreview(form, customTemplateStyles[ct.id], vc, smartContext)
-          const subj = subjectOverrides[ct.id] || ct.subject_template || ct.name
-
-          return (
-            <WeeklyCommunicationCard
-              key={`custom:${ct.id}`}
-              title={ct.name}
-              accentColor={ct.color}
-              icon={ct.iconName ? getIconComponent(ct.iconName) : Send}
-              status={di.status as CommunicationStatus}
-              summaryLines={[form.title || "Custom announcement"]}
-              subject={subj}
-              subjectPrefix={subjectPrefixes[ct.id] || ""}
-              previewHtml={preview}
-              resourceLinks={(form.resourceLinks ?? []).filter((l) => l.url)}
-              mailingLists={mailingLists}
-              smtpConfigs={smtpConfigs}
-              selectedMailingList={commOptions[ct.id]?.mailingListId}
-              onMailingListChange={(id) => setCommOptions((prev) => ({ ...prev, [ct.id]: { ...prev[ct.id], mailingListId: id } }))}
-              selectedSmtpConfig={commOptions[ct.id]?.smtpConfigId}
-              onSmtpConfigChange={(id) => setCommOptions((prev) => ({ ...prev, [ct.id]: { ...prev[ct.id], smtpConfigId: id } }))}
-              additionalRecipients={commOptions[ct.id]?.additionalRecipients}
-              onAdditionalRecipientsChange={(v) => setCommOptions((prev) => ({ ...prev, [ct.id]: { ...prev[ct.id], additionalRecipients: v } }))}
-              sendCount={di.count}
-              onQueue={() => handleCustomQueue(ct.id)}
-              onSendNow={() => handleCustomSendNow(ct.id)}
-              onSave={() => handleCustomSave(ct.id)}
-              onDelete={() => handleCustomDelete(ct.id)}
-              onCancel={() => handleCustomCancel(ct.id)}
-              saving={savingInstance === "bulletin"}
-              hasInstance={!!customInstanceIds[ct.id]}
-            >
-              <CustomEditFields ctId={ct.id} form={form} onChange={updateCustomForm} />
-            </WeeklyCommunicationCard>
-          )
-        })()}
-        {/* ── Generic Event Card Expanded ── */}
-        {activeCardKey.startsWith("generic:") && (() => {
-          const genericEtId = activeCardKey.slice(8)
-          const gc = genericCards.find((g) => g.eventTypeId === genericEtId)
-          if (!gc) return null
-
-          const summaryLines: string[] = []
-          summaryLines.push(gc.time ? `${gc.date} at ${gc.time}` : gc.date)
-          if (gc.hostNames) summaryLines.push(`Host: ${gc.hostNames}`)
-          if (gc.address) summaryLines.push(`Location: ${gc.address}`)
-          if (gc.topic) summaryLines.push(`Topic: ${gc.topic}`)
-
-          const locations = (gc.hostNames || gc.address) ? [{
-            label: gc.eventTypeName,
-            hostName: gc.hostNames || undefined,
-            address: gc.address || undefined,
-          }] : undefined
-
-          const previewHtml = buildGenericEventCard({
-            title: gc.title,
-            date: gc.date,
-            time: gc.time || undefined,
-            topic: gc.topic || undefined,
-            locations,
-            primaryColor: gc.color,
-            headerEmoji: gc.emoji,
-          })
-
-          return (
-            <WeeklyCommunicationCard
-              key={`generic:${gc.eventTypeId}`}
-              title={gc.eventTypeName}
-              accentColor={gc.color}
-              icon={CalendarDays}
-              status="draft"
-              summaryLines={summaryLines}
-              previewHtml={previewHtml}
-              onSendNow={() => {}}
-            />
-          )
-        })()}
         </>
           })()}
         </div>

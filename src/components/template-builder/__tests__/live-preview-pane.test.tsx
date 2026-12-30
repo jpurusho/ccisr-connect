@@ -2,6 +2,7 @@ import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { LivePreviewPane } from '../live-preview-pane'
+import { sanitizeHtml } from '@/lib/sanitize-html'
 
 // Mock the sanitize-html module
 vi.mock('@/lib/sanitize-html', () => ({
@@ -71,7 +72,6 @@ describe('LivePreviewPane', () => {
 
   describe('HTML Sanitization', () => {
     it('should call sanitizeHtml with the provided HTML', () => {
-      const { sanitizeHtml } = require('@/lib/sanitize-html')
       const html = '<div>Content</div>'
 
       render(<LivePreviewPane html={html} />)
@@ -80,11 +80,10 @@ describe('LivePreviewPane', () => {
     })
 
     it('should render sanitized HTML safely', () => {
-      const { sanitizeHtml } = require('@/lib/sanitize-html')
       const maliciousHtml = '<script>alert("xss")</script><div>Safe content</div>'
       const sanitizedHtml = '<div>Safe content</div>'
 
-      sanitizeHtml.mockReturnValueOnce(sanitizedHtml)
+      vi.mocked(sanitizeHtml).mockReturnValueOnce(sanitizedHtml)
 
       render(<LivePreviewPane html={maliciousHtml} />)
 
@@ -113,8 +112,7 @@ describe('LivePreviewPane', () => {
 
   describe('Memoization', () => {
     it('should not re-render when props have not changed', () => {
-      const { sanitizeHtml } = require('@/lib/sanitize-html')
-      sanitizeHtml.mockClear()
+      vi.mocked(sanitizeHtml).mockClear()
 
       const html = '<div>Content</div>'
       const { rerender } = render(<LivePreviewPane html={html} />)
@@ -129,8 +127,7 @@ describe('LivePreviewPane', () => {
     })
 
     it('should re-render when html changes', () => {
-      const { sanitizeHtml } = require('@/lib/sanitize-html')
-      sanitizeHtml.mockClear()
+      vi.mocked(sanitizeHtml).mockClear()
 
       const { rerender } = render(<LivePreviewPane html="<div>First</div>" />)
 

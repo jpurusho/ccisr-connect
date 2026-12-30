@@ -28,6 +28,7 @@ import { IconPicker, getIconComponent, ICON_OPTIONS } from "@/components/ui/icon
 import { CustomSectionsEditor, type CustomSection } from "@/components/dashboard/communication-edit-forms"
 import type { SignupFieldMap, SignupFieldMapping } from "@/lib/signup/auto-fill"
 import type { SignupFieldConfig } from "@/lib/signup/field-registry"
+import { templateRegistry } from "@/lib/template-registry"
 
 interface TypeRow {
   id: string
@@ -40,6 +41,9 @@ interface TypeRow {
   show_info_in_bulletin: boolean
   linked_signup_form_id: string | null
   signup_field_map: SignupFieldMap | null
+  comm_type: string | null
+  show_in_dashboard: boolean
+  display_order: number
 }
 
 interface TemplateOption {
@@ -74,6 +78,9 @@ export default function EventTypesPage() {
   const [formShowInfoInBulletin, setFormShowInfoInBulletin] = useState(false)
   const [formLinkedFormId, setFormLinkedFormId] = useState("")
   const [formFieldMap, setFormFieldMap] = useState<SignupFieldMap | null>(null)
+  const [formCommType, setFormCommType] = useState("")
+  const [formShowInDashboard, setFormShowInDashboard] = useState(true)
+  const [formDisplayOrder, setFormDisplayOrder] = useState(0)
 
   const fetchTypes = useCallback(async () => {
     setLoading(true)
@@ -81,12 +88,13 @@ export default function EventTypesPage() {
     const [typesRes, templatesRes, formsRes] = await Promise.all([
       supabase
         .from("event_types")
-        .select("id, name, icon, color_scheme, is_active, default_template_id, info_sections, show_info_in_bulletin, linked_signup_form_id, signup_field_map")
+        .select("id, name, icon, color_scheme, is_active, default_template_id, info_sections, show_info_in_bulletin, linked_signup_form_id, signup_field_map, comm_type, show_in_dashboard, display_order")
         .order("name")
-        .returns<{ id: string; name: string; icon: string | null; color_scheme: { primary: string } | null; is_active: boolean; default_template_id: string | null; info_sections: CustomSection[] | null; show_info_in_bulletin: boolean; linked_signup_form_id: string | null; signup_field_map: SignupFieldMap | null }[]>(),
+        .returns<{ id: string; name: string; icon: string | null; color_scheme: { primary: string } | null; is_active: boolean; default_template_id: string | null; info_sections: CustomSection[] | null; show_info_in_bulletin: boolean; linked_signup_form_id: string | null; signup_field_map: SignupFieldMap | null; comm_type: string | null; show_in_dashboard: boolean | null; display_order: number | null }[]>(),
       supabase
         .from("email_templates")
         .select("id, name, is_default")
+        .eq("is_default", false)
         .order("name")
         .returns<TemplateOption[]>(),
       supabase
@@ -108,6 +116,9 @@ export default function EventTypesPage() {
         show_info_in_bulletin: t.show_info_in_bulletin,
         linked_signup_form_id: t.linked_signup_form_id,
         signup_field_map: t.signup_field_map,
+        comm_type: t.comm_type,
+        show_in_dashboard: t.show_in_dashboard ?? true,
+        display_order: t.display_order ?? 0,
       }))
     )
     setTemplates(templatesRes.data ?? [])
@@ -127,6 +138,9 @@ export default function EventTypesPage() {
     setFormShowInfoInBulletin(false)
     setFormLinkedFormId("")
     setFormFieldMap(null)
+    setFormCommType("")
+    setFormShowInDashboard(true)
+    setFormDisplayOrder(0)
     setSheetOpen(true)
   }
 
@@ -140,6 +154,9 @@ export default function EventTypesPage() {
     setFormShowInfoInBulletin(t.show_info_in_bulletin)
     setFormLinkedFormId(t.linked_signup_form_id || "")
     setFormFieldMap(t.signup_field_map)
+    setFormCommType(t.comm_type ?? "")
+    setFormShowInDashboard(t.show_in_dashboard)
+    setFormDisplayOrder(t.display_order)
     setSheetOpen(true)
   }
 
@@ -157,10 +174,13 @@ export default function EventTypesPage() {
         show_info_in_bulletin: formShowInfoInBulletin,
         linked_signup_form_id: formLinkedFormId && formLinkedFormId !== "none" ? formLinkedFormId : null,
         signup_field_map: formFieldMap,
+        comm_type: formCommType || null,
+        show_in_dashboard: formShowInDashboard,
+        display_order: formDisplayOrder,
       }
       if (editId) {
-        const { error } = await supabase.from("event_types").update(payload as never).eq("id", editId)
-        if (error) { toast.error(`Failed: ${error.message}`); return }
+        const { error, data } = await supabase.from("event_types").update(payload as never).eq("id", editId).select("id")
+        if (error || !data?.length) { toast.error(`Failed: ${error?.message ?? "you may not have permission"}`); return }
         toast.success(`"${formName}" updated`)
         logAudit("event_type_updated", "event_types", editId, payload)
       } else {
@@ -176,9 +196,9 @@ export default function EventTypesPage() {
 
   async function handleToggle(id: string, currentActive: boolean) {
     const supabase = createClient()
-    const { error } = await supabase.from("event_types").update({ is_active: !currentActive } as never).eq("id", id)
-    if (error) { toast.error(`Failed: ${error.message}`); return }
-    toast.success(currentActive ? "Deactivated" : "Activated")
+    const { error, data } = await supabase.from("event_types").update({ is_active: !currentActive } as never).eq("id", id).select("id")
+    if (error || !data?.length) { toast.error(`Failed: ${error?.message ?? "you may not have permission"}`); return }
+    toast.success(currentActive ? "Archived" : "Restored")
     logAudit("event_type_toggled", "event_types", id, { is_active: !currentActive })
     fetchTypes()
   }
@@ -187,12 +207,12 @@ export default function EventTypesPage() {
     const supabase = createClient()
     const { count } = await supabase.from("events").select("id", { count: "exact", head: true }).eq("event_type_id", id)
     if ((count ?? 0) > 0) {
-      toast.error(`Cannot delete — ${count} event${count! > 1 ? "s" : ""} use this type. Deactivate instead.`)
+      toast.error(`Cannot delete — ${count} event${count! > 1 ? "s" : ""} use this type. Archive it instead.`)
       return
     }
     if (!confirm(`Delete "${name}" permanently?`)) return
-    const { error } = await supabase.from("event_types").delete().eq("id", id)
-    if (error) { toast.error(`Failed: ${error.message}`); return }
+    const { error, data } = await supabase.from("event_types").delete().eq("id", id).select("id")
+    if (error || !data?.length) { toast.error(`Failed: ${error?.message ?? "you may not have permission"}`); return }
     toast.success(`"${name}" deleted`)
     logAudit("event_type_deleted", "event_types", id, { name })
     setSheetOpen(false)
@@ -208,7 +228,7 @@ export default function EventTypesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Event Types</h1>
           <p className="mt-1 text-muted-foreground">
-            Manage event categories, template links, and bulletin settings.
+            Categories for calendar events. You rarely need to change these, and sending a one-off email does not require one.
           </p>
         </div>
         <Button onClick={openCreate}>
@@ -287,7 +307,7 @@ export default function EventTypesPage() {
 
           {inactive.length > 0 && (
             <div className="space-y-3">
-              <h2 className="text-sm font-medium text-muted-foreground">Inactive</h2>
+              <h2 className="text-sm font-medium text-muted-foreground">Archived (hidden from This Week and new events; history kept)</h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {inactive.map((t) => {
                   const TypeIcon = getIconComponent(t.icon)
@@ -309,7 +329,7 @@ export default function EventTypesPage() {
                         className="text-xs"
                         onClick={() => handleToggle(t.id, false)}
                       >
-                        Reactivate
+                        Restore
                       </Button>
                     </div>
                   )
@@ -362,7 +382,7 @@ export default function EventTypesPage() {
 
             {/* Template */}
             <div className="space-y-1.5">
-              <Label>Linked Template</Label>
+              <Label>Email template for these events</Label>
               <Select value={formTemplateId || "none"} onValueChange={(v) => setFormTemplateId(v === "none" ? "" : (v ?? ""))}>
                 <SelectTrigger>
                   <SelectValue>
@@ -378,6 +398,37 @@ export default function EventTypesPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* Weekly card */}
+            <div className="space-y-1.5">
+              <Label htmlFor="et-weekly">Weekly card</Label>
+              <select
+                id="et-weekly"
+                className="w-full min-h-[44px] rounded-md border border-input bg-background px-3 text-sm"
+                value={formCommType}
+                onChange={(e) => setFormCommType(e.target.value)}
+              >
+                <option value="">None</option>
+                {templateRegistry.getAll().map((t) => (
+                  <option key={t.type} value={t.type}>{t.label}</option>
+                ))}
+                {formCommType && !templateRegistry.has(formCommType) && (
+                  <option value={formCommType}>{formCommType}</option>
+                )}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                The built-in weekly reminder these events feed. Each can belong to one event type.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+              <Label htmlFor="et-show">Show weekly card on This Week</Label>
+              <input id="et-show" type="checkbox" className="size-4" checked={formShowInDashboard} onChange={(e) => setFormShowInDashboard(e.target.checked)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="et-order">Card order (lower shows first)</Label>
+              <Input id="et-order" type="number" value={formDisplayOrder} onChange={(e) => setFormDisplayOrder(parseInt(e.target.value) || 0)} />
             </div>
 
             {/* Info Sections */}
@@ -428,7 +479,7 @@ export default function EventTypesPage() {
                       if (t) { handleToggle(t.id, t.is_active); setSheetOpen(false) }
                     }}
                   >
-                    {types.find((x) => x.id === editId)?.is_active ? "Deactivate" : "Activate"}
+                    {types.find((x) => x.id === editId)?.is_active ? "Archive" : "Restore"}
                   </Button>
                   <Button
                     variant="ghost"

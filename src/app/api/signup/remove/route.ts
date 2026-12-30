@@ -101,19 +101,24 @@ export async function POST(req: NextRequest) {
   // Fetch form to find the phone field and check muted status
   const { data: form } = await supabase
     .from("signup_forms")
-    .select("fields, muted")
+    .select("fields, muted, title")
     .eq("id", formId)
     .single()
 
+  // Without the form we can't check read-only mode or the phone number: don't delete
+  if (!form) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
   // Check if form is muted (read-only mode)
-  if (form && form.muted) {
+  if (form.muted) {
     await logAttempt(supabase, ipHash, formId, false)
     return NextResponse.json({ error: "This form is currently in read-only mode" }, { status: 403 })
   }
 
   // Server-side phone verification — match last 4 digits
   let verificationMethod = "none"
-  if (form && phoneLast4) {
+  if (phoneLast4) {
     const fields = (form.fields ?? []) as { id: string; type: string }[]
     const phoneField = fields.find((f) => f.type === "phone")
     if (phoneField) {
@@ -126,7 +131,7 @@ export async function POST(req: NextRequest) {
       }
       verificationMethod = "phone"
     }
-  } else if (form) {
+  } else {
     // If form has a phone field but no phoneLast4 provided, reject
     const fields = (form.fields ?? []) as { id: string; type: string }[]
     const phoneField = fields.find((f) => f.type === "phone")
@@ -142,7 +147,7 @@ export async function POST(req: NextRequest) {
   // Log to audit trail BEFORE deletion (includes full response data for recovery)
   await logAudit(supabase, "signup_response_self_removed", "signup_responses", responseId, {
     formId,
-    formTitle: (form as { title?: string })?.title || "Unknown",
+    formTitle: form.title || "Unknown",
     ipHash,
     verificationMethod,
     responseData: response.data, // Full snapshot for recovery

@@ -257,3 +257,39 @@ export const TEMPLATE_PLACEHOLDERS: Record<string, PlaceholderDef[]> = {
     { token: "{{date}}", description: "Current date", example: "April 27, 2026" },
   ],
 }
+
+/**
+ * One default template per event type. If the table holds several, the most
+ * recently updated wins, so the Templates page edits the row the Dashboard reads.
+ */
+export function pickDefaultTemplates<T extends { event_type_id: string; updated_at?: string | null }>(
+  rows: T[]
+): T[] {
+  const latest = new Map<string, T>()
+  for (const row of rows) {
+    const current = latest.get(row.event_type_id)
+    if (!current || (row.updated_at ?? "") >= (current.updated_at ?? "")) latest.set(row.event_type_id, row)
+  }
+  return [...latest.values()]
+}
+
+/**
+ * What a weekly draft should store: everything except the presentation fields
+ * that still match the template, so later template edits keep coming through.
+ * Other fields (dates, hosts, lists) are stored as before.
+ */
+export function draftOverrides(
+  form: Record<string, unknown>,
+  templateData: CommonCardFields | undefined
+): Record<string, unknown> {
+  const base = extractCommonFields(templateData ?? {}) as Record<string, unknown>
+  const blank = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0)
+  return Object.fromEntries(
+    Object.entries(form).filter(([key, value]) => {
+      if (!(key in base)) return true
+      const original = base[key]
+      if (blank(value) && blank(original)) return false
+      return JSON.stringify(value) !== JSON.stringify(original)
+    })
+  )
+}

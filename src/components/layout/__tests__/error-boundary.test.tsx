@@ -139,17 +139,15 @@ describe('ErrorBoundary', () => {
 
       expect(screen.getByText('Something went wrong')).toBeInTheDocument()
 
-      // Click reset button
-      const resetButton = screen.getByRole('button', { name: /try again/i })
-      await user.click(resetButton)
-
-      // Update the component to not throw
+      // The cause goes away, then the user clicks "Try again". In the other order
+      // the child throws again as soon as the boundary resets.
       shouldThrow = false
       rerender(
         <ErrorBoundary>
           <ThrowError shouldThrow={shouldThrow} />
         </ErrorBoundary>
       )
+      await user.click(screen.getByRole('button', { name: /try again/i }))
 
       // Error UI should be gone after reset
       expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument()

@@ -215,6 +215,18 @@ Monthly signup forms provide host assignments that refresh automatically:
    - Causes: Monthly signups don't update weekly
    - Fix: Always resolve host fresh from signup, never save to draft
 
+## One-off Emails (`/emails`)
+
+Announcements and reminders that are not one of the weekly cards. No extra tables:
+
+- The email is a `composed_instances` row with `template_type = 'email:<id>'` and `event_type_id` null. Template-like settings and the event date live in `form_data._email`.
+- Each send is a `dispatch_queue` row with the same `template_type`. `approved` rows go out on the daily cron. Sent rows are history: never rewrite them.
+- Templates are copied into an email when it is created. Editing the email never changes the template.
+- Weekly Dashboard queries must exclude `email:%` rows.
+- Logic lives in `src/lib/emails/`.
+
+Weekly drafts store only presentation fields that differ from the template (`draftOverrides`).
+
 ## Files Reference
 
 - **Instance Edit Dialog:** `src/components/calendar/instance-edit-dialog.tsx`

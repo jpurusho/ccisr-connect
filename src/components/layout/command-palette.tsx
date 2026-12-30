@@ -31,6 +31,7 @@ import {
 
 const PAGES = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Emails", href: "/emails", icon: Mail },
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Members", href: "/members", icon: Users },
   { label: "Email", href: "/email", icon: Mail },

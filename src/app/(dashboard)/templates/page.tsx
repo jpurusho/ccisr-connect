@@ -52,6 +52,7 @@ import {
   type BulletinDefaults,
   type ShoeboxMinistryDefaults,
   parseBodyTemplate,
+  pickDefaultTemplates,
   FALLBACK_DEFAULTS,
   SUBJECT_FALLBACKS,
 } from "@/lib/template-defaults"
@@ -142,9 +143,9 @@ export default function TemplatesPage() {
       supabase.from("event_types").select("id, name, comm_type, show_in_dashboard, display_order, icon_name, card_color").order("name").returns<{ id: string; name: string; comm_type: string | null; show_in_dashboard: boolean | null; display_order: number | null; icon_name: string | null; card_color: string | null }[]>(),
       supabase
         .from("email_templates")
-        .select("id, event_type_id, subject_template, body_template, style_settings")
+        .select("id, event_type_id, subject_template, body_template, style_settings, updated_at")
         .eq("is_default", true)
-        .returns<{ id: string; event_type_id: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null }[]>(),
+        .returns<{ id: string; event_type_id: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; updated_at: string | null }[]>(),
       supabase
         .from("email_templates")
         .select("*")
@@ -186,7 +187,7 @@ export default function TemplatesPage() {
     const subjs: Record<string, string> = { ...SUBJECT_FALLBACKS }
 
     if (tmplRes.data) {
-      for (const t of tmplRes.data) {
+      for (const t of pickDefaultTemplates(tmplRes.data)) {
         const etName = idToTabName[t.event_type_id]
         if (!etName) continue
 
@@ -423,7 +424,7 @@ export default function TemplatesPage() {
       const existing = templates.find((t) => t.event_type_name === typeName)
 
       if (existing) {
-        const { error } = await supabase
+        const { error, data: changed } = await supabase
           .from("email_templates")
           .update({
             subject_template: subjectTmpl,
@@ -431,9 +432,10 @@ export default function TemplatesPage() {
             style_settings: styleSettings[typeName] ?? {},
           } as never)
           .eq("id", existing.id)
+          .select("id")
 
-        if (error) {
-          toast.error(`Update failed: ${error.message}`)
+        if (error || !changed?.length) {
+          toast.error(`Update failed: ${error?.message ?? "you may not have permission"}`)
         } else {
           toast.success(`${typeName.replace(/_/g, " ")} template saved`)
           logAudit("template_updated", "email_templates", existing.id, { typeName })
@@ -839,7 +841,7 @@ export default function TemplatesPage() {
                 <div>
                   <CardTitle className="text-lg">Custom Templates</CardTitle>
                   <CardDescription>
-                    Create reusable templates for custom announcements, event notices, and more.
+                    Reusable starting designs. Pick one when you start a new email on the Emails page; editing that email leaves the template unchanged.
                   </CardDescription>
                 </div>
                 {!creatingCustom && !editingCustom && (

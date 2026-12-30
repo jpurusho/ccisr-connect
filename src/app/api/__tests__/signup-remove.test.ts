@@ -1,6 +1,8 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { POST } from '../signup/remove/route'
+// Must come before the route: it mocks Supabase and SMTP.
 import { mockSupabaseClient } from './setup'
+import { POST } from '../signup/remove/route'
 import { NextRequest } from 'next/server'
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -343,7 +345,7 @@ describe('POST /api/signup/remove', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockResponse }),
-          delete: vi.fn().mockResolvedValue({ error: null }),
+          delete: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
         }
       }
       if (table === 'signup_forms') {
@@ -377,12 +379,14 @@ describe('POST /api/signup/remove', () => {
       formId: 'form-1',
     })
 
-    await POST(req)
+    const response = await POST(req)
 
+    expect(response.status).toBe(200)
     expect(auditLogData).toBeDefined()
     expect(auditLogData.action).toBe('signup_response_self_removed')
     expect(auditLogData.changes.responseData).toEqual(mockResponse.data)
     expect(auditLogData.changes.memberId).toBe('member-1')
+    expect(auditLogData.changes.formTitle).toBe('Test Form')
   })
 
   it('should handle database deletion error', async () => {
@@ -404,7 +408,7 @@ describe('POST /api/signup/remove', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockResponse }),
-          delete: vi.fn().mockResolvedValue({ error: { message: 'Database error' } }),
+          delete: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: { message: 'Database error' } }) })),
         }
       }
       if (table === 'signup_forms') {
@@ -440,5 +444,27 @@ describe('POST /api/signup/remove', () => {
 
     expect(data.error).toBe('Failed to remove')
     expect(response.status).toBe(500)
+  })
+
+  it('should not delete when the form cannot be loaded', async () => {
+    const remove = vi.fn()
+    mockSupabaseClient.from.mockImplementation((table) => {
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        gte: vi.fn().mockResolvedValue({ data: [] }),
+        insert: vi.fn().mockResolvedValue({ error: null }),
+        delete: remove,
+        single: vi.fn().mockResolvedValue({
+          data: table === 'signup_responses' ? { id: 'response-1', data: {}, member_id: null } : null,
+        }),
+      }
+      return query
+    })
+
+    const response = await POST(mockRequest({ responseId: 'response-1', formId: 'form-1' }))
+
+    expect(response.status).toBe(404)
+    expect(remove).not.toHaveBeenCalled()
   })
 })

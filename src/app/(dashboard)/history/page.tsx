@@ -215,7 +215,7 @@ export default function HistoryPage() {
                       <TableCell className="font-medium max-w-xs">
                         <span className="truncate block">{d.subject}</span>
                         {d.template_type && (
-                          <span className="text-[10px] text-muted-foreground">{d.template_type.replace(/_/g, " ")}</span>
+                          <span className="text-[10px] text-muted-foreground">{d.template_type.startsWith("email:") ? "one-off email" : d.template_type.replace(/_/g, " ")}</span>
                         )}
                       </TableCell>
                       <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{format(new Date(d.scheduled_at), "MMM d, yyyy h:mm a")}</TableCell>
