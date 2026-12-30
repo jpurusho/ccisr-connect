@@ -12,6 +12,7 @@ import {
   scheduleSend,
   sendNow,
   type Email,
+  applyTemplate,
 } from "@/lib/emails/service"
 
 const template = {
@@ -155,5 +156,24 @@ describe("email service", () => {
     expect(copy.id).not.toBe(source.id)
     expect(copy.meta).toMatchObject({ eventDate: null, labels: {} })
     expect(copy.content).toEqual(source.content)
+  })
+})
+
+describe('applyTemplate', () => {
+  it('replaces the content and keeps who and when', () => {
+    const draft = { ...newEmail(), name: 'New Year', mailingListId: 'list-1' }
+    draft.meta.eventDate = '2027-01-01'
+
+    const result = applyTemplate(draft, {
+      id: 't1',
+      name: 'Invitation',
+      subject_template: 'You are invited',
+      body_template: JSON.stringify({ body: 'Join us', footerVerse: 'Psalm 100' }),
+      style_settings: null,
+    })
+
+    expect(result).toMatchObject({ id: draft.id, name: 'New Year', subject: 'You are invited', mailingListId: 'list-1' })
+    expect(result.content).toMatchObject({ body: 'Join us', footerVerse: 'Psalm 100' })
+    expect(result.meta).toMatchObject({ templateId: 't1', eventDate: '2027-01-01' })
   })
 })

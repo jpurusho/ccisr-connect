@@ -18,25 +18,18 @@ import { createClient } from "@/lib/supabase/client"
 import { logAudit } from "@/lib/audit"
 import { getWeekDays } from "@/lib/dashboard-types"
 import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
-import { enabledSmartSections } from "@/lib/emails/content"
 import {
   duplicateEmail,
   listEmails,
   newEmail,
   removeEmail,
   type Email,
+  type EmailTemplate,
   type EmailWithSends,
   type SmartContext,
 } from "@/lib/emails/service"
 
-interface TemplateRow {
-  id: string
-  name: string
-  subject_template: string
-  body_template: string
-  style_settings: Record<string, unknown> | null
-  is_active: boolean
-}
+type TemplateRow = EmailTemplate & { is_active: boolean }
 
 const GROUPS: { title: string; states: EmailState[] }[] = [
   { title: "Scheduled", states: ["scheduled"] },
@@ -158,7 +151,8 @@ export default function EmailsPage() {
     return () => { cancelled = true }
   }, [load])
 
-  const needsSmart = !!editing && enabledSmartSections(editing.meta.visualConfig).length > 0
+  // Loaded for any open email: a template picked in the editor may need it.
+  const needsSmart = !!editing
   useEffect(() => {
     if (needsSmart && !smartContext) loadSmartContext().then(setSmartContext)
   }, [needsSmart, smartContext])
@@ -283,6 +277,7 @@ export default function EmailsPage() {
           smtpConfigs={smtpConfigs}
           mailingLists={mailingLists}
           signupForms={signupForms}
+          templates={templates}
           smartContext={smartContext}
           onClose={() => setEditing(null)}
           onChanged={refresh}

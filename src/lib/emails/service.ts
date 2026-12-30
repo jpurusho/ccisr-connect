@@ -45,15 +45,15 @@ export interface EmailWithSends extends Email {
 
 export type SmartContext = SmartSectionContext | null
 
-export function newEmail(
-  template?: {
-    id: string
-    name: string
-    subject_template: string
-    body_template: string
-    style_settings: Record<string, unknown> | null
-  } | null
-): Email {
+export interface EmailTemplate {
+  id: string
+  name: string
+  subject_template: string
+  body_template: string
+  style_settings: Record<string, unknown> | null
+}
+
+export function newEmail(template?: EmailTemplate | null): Email {
   let parsed: Record<string, unknown> = {}
   if (template) {
     try {
@@ -80,6 +80,26 @@ export function newEmail(
     isActive: true,
     isNew: true,
     updatedAt: null,
+  }
+}
+
+/**
+ * Fill an email already being written from a template. The content and design
+ * are replaced; recipients, event date and the email's name are kept.
+ */
+export function applyTemplate(email: Email, template: EmailTemplate): Email {
+  const fresh = newEmail(template)
+  return {
+    ...email,
+    name: email.name || fresh.name,
+    subject: fresh.subject || email.subject,
+    content: fresh.content,
+    meta: {
+      ...email.meta,
+      templateId: fresh.meta.templateId,
+      visualConfig: fresh.meta.visualConfig,
+      style: fresh.meta.style,
+    },
   }
 }
 

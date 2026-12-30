@@ -10,6 +10,7 @@ import {
   PastelColorPicker,
   ResourceLinksEditor,
 } from "@/components/dashboard/communication-edit-forms"
+import { VerseLookup } from "@/components/shared/verse-lookup"
 import { PASTEL_BORDER_MAP } from "@/lib/email/card-builder"
 import type { EmailContent } from "@/lib/emails/content"
 
@@ -75,6 +76,7 @@ export function EmailContentFields({
           onChange={(e) => onChange({ footerVerse: e.target.value })}
           style={tint(content.footerVerseBgColor)}
         />
+        <VerseLookup onSelect={(text, ref) => onChange({ footerVerse: `"${text}" — ${ref}` })} />
         <PastelColorPicker value={content.footerVerseBgColor} onChange={(footerVerseBgColor) => onChange({ footerVerseBgColor })} />
       </div>
 

@@ -15,12 +15,14 @@ import { sanitizeHtml } from "@/lib/sanitize-html"
 import { logAudit } from "@/lib/audit"
 import { isWaiting, scheduleError, isPastEvent } from "@/lib/emails/schedule"
 import {
+  applyTemplate,
   cancelSend,
   emailHtml,
   saveEmail,
   scheduleSend,
   sendNow,
   type Email,
+  type EmailTemplate,
   type EmailWithSends,
   type SmartContext,
 } from "@/lib/emails/service"
@@ -62,6 +64,7 @@ export function EmailEditorSheet({
   smtpConfigs,
   mailingLists,
   signupForms,
+  templates,
   smartContext,
   onClose,
   onChanged,
@@ -71,6 +74,7 @@ export function EmailEditorSheet({
   smtpConfigs: SenderOption[]
   mailingLists: ListOption[]
   signupForms: SignupOption[]
+  templates: EmailTemplate[]
   smartContext: SmartContext
   onClose: () => void
   onChanged: () => void
@@ -88,6 +92,15 @@ export function EmailEditorSheet({
 
   function update(patch: Partial<Email>) {
     setEmail((prev) => ({ ...prev, ...patch }))
+    setDirty(true)
+  }
+
+  function chooseTemplate(templateId: string) {
+    const template = templates.find((t) => t.id === templateId)
+    if (!template) return
+    const written = email.content.body || email.content.bodyHtml || email.content.flyerSections.length > 0
+    if (written && !confirm(`Replace what you have written with “${template.name}”?`)) return
+    setEmail(applyTemplate(email, template))
     setDirty(true)
   }
 
@@ -195,6 +208,15 @@ export function EmailEditorSheet({
           <fieldset disabled={readOnly || busy !== null} className="min-w-0 space-y-6">
             <section className="space-y-4">
               <h3 className="text-sm font-semibold">1. What it says</h3>
+              {sends.length === 0 && templates.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="em-template">Start from a template (optional)</Label>
+                  <select id="em-template" className={selectClass} value={email.meta.templateId ?? ""} onChange={(e) => chooseTemplate(e.target.value)}>
+                    <option value="" disabled>Choose a template…</option>
+                    {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="em-subject">Subject</Label>
                 <Input id="em-subject" value={email.subject} onChange={(e) => update({ subject: e.target.value })} />
