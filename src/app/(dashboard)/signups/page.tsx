@@ -405,7 +405,7 @@ export default function SignupsPage() {
 
       {/* List */}
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
           {[1, 2, 3].map((i) => (
             <Card key={i} className="animate-pulse">
               <CardContent className="p-4 space-y-2">
@@ -431,7 +431,7 @@ export default function SignupsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
           {forms
             .filter((form) => showArchived || form.status !== "archived")
             .map((form) => (
@@ -501,7 +501,7 @@ export default function SignupsPage() {
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-1 pt-1 border-t">
+                <div className="flex flex-wrap items-center gap-1 pt-1 border-t">
                   <Button
                     variant="ghost"
                     size="sm"

@@ -205,22 +205,23 @@ export default function HistoryPage() {
                     <TableHead>Subject</TableHead>
                     <TableHead className="hidden md:table-cell">Scheduled</TableHead>
                     <TableHead className="hidden md:table-cell">Sent</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead className="hidden sm:table-cell">Status</TableHead>
                     <TableHead className="w-16">View</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {dispatches.map((d) => (
                     <TableRow key={d.id}>
-                      <TableCell className="font-medium max-w-xs">
+                      <TableCell className="max-w-[210px] font-medium sm:max-w-xs">
                         <span className="truncate block">{d.subject}</span>
+                        <span className="block text-xs capitalize text-muted-foreground sm:hidden">{d.status}</span>
                         {d.template_type && (
                           <span className="text-[10px] text-muted-foreground">{d.template_type.startsWith("email:") ? "one-off email" : d.template_type.replace(/_/g, " ")}</span>
                         )}
                       </TableCell>
                       <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{format(new Date(d.scheduled_at), "MMM d, yyyy h:mm a")}</TableCell>
                       <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{d.sent_at ? format(new Date(d.sent_at), "MMM d, yyyy h:mm a") : "—"}</TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <Badge variant={(STATUS_COLORS[d.status] as "default" | "destructive" | "outline" | "secondary") || "secondary"}>{d.status}</Badge>
                       </TableCell>
                       <TableCell>

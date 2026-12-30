@@ -13,6 +13,7 @@ const mockAdminClient = {
     admin: {
       createUser: vi.fn(),
       deleteUser: vi.fn(),
+      listUsers: vi.fn(),
     },
   },
 }
@@ -58,7 +59,8 @@ describe('POST /api/users/invite', () => {
   beforeEach(() => {
     vi.clearAllMocks()
 
-    // Default mock: authenticated admin user
+    // Default mock: authenticated super admin, no existing auth accounts
+    mockAdminClient.auth.admin.listUsers.mockResolvedValue({ data: { users: [] }, error: null })
     mockUserClient.auth.getUser.mockResolvedValue({
       data: { user: { id: 'admin-1', email: 'admin@example.com' } },
       error: null,
@@ -70,7 +72,7 @@ describe('POST /api/users/invite', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({
-            data: { role: 'admin', is_active: true },
+            data: { role: 'super_admin', is_active: true },
             error: null,
           }),
         }
@@ -166,6 +168,39 @@ describe('POST /api/users/invite', () => {
 
     expect(data.error).toBe('Insufficient permissions')
     expect(response.status).toBe(403)
+  })
+
+  it('should reject an admin who is not a super admin', async () => {
+    mockUserClient.from.mockImplementation(() => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { role: 'admin', is_active: true }, error: null }),
+    }))
+
+    const response = await POST(mockRequest({ email: 'newuser@example.com', role: 'super_admin' }))
+
+    expect(response.status).toBe(403)
+    expect(mockAdminClient.auth.admin.createUser).not.toHaveBeenCalled()
+  })
+
+  it('should give access to someone who already has a sign-in account, without deleting it on failure', async () => {
+    const insert = vi.fn().mockResolvedValue({ data: null, error: { message: 'Database error' } })
+    mockAdminClient.from.mockImplementation(() => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: null }),
+      insert,
+    }))
+    mockAdminClient.auth.admin.listUsers.mockResolvedValue({
+      data: { users: [{ id: 'tried-before', email: 'NewUser@example.com' }] },
+      error: null,
+    })
+
+    await POST(mockRequest({ email: 'newuser@example.com', role: 'operator' }))
+
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ id: 'tried-before' }))
+    expect(mockAdminClient.auth.admin.createUser).not.toHaveBeenCalled()
+    expect(mockAdminClient.auth.admin.deleteUser).not.toHaveBeenCalled()
   })
 
   it('should reject if account is deactivated', async () => {

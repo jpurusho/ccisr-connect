@@ -93,7 +93,7 @@ export function WeekView({ days, events, onEventClick, onDayClick, onEditEvent, 
           <div
             key={day.toISOString()}
             className={cn(
-              "group/day flex min-h-[180px] flex-col bg-card p-2 sm:min-h-[200px]",
+              "group/day flex min-h-[72px] flex-col bg-card p-2 sm:min-h-[200px]",
               today && "bg-primary/[0.03]"
             )}
           >

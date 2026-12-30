@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logAudit } from "@/lib/audit"
+import { fetchWithCsrf } from "@/lib/client-csrf"
 import type { AppUser, UserRole } from "@/types/database"
 import {
   Card,
@@ -41,7 +42,7 @@ import {
 } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
-import { Plus, UserCog, Shield, ShieldCheck, User, Loader2, Check, Minus } from "lucide-react"
+import { Plus, UserCog, Shield, ShieldCheck, User, Loader2, Check, Minus, Trash2 } from "lucide-react"
 import { useAppUser } from "@/hooks/use-app-user"
 
 type PermValue = true | false | "read-only"
@@ -57,6 +58,7 @@ const ROLE_PERMISSIONS: { feature: string; super_admin: PermValue; admin: PermVa
   { feature: "SMTP Configs — manage",                super_admin: true, admin: true, operator: "read-only" },
   { feature: "Audit Log — view",                     super_admin: true, admin: true, operator: "read-only" },
   { feature: "User Management — view/edit/deactivate", super_admin: true, admin: true, operator: false },
+  { feature: "Remove Users",                         super_admin: true, admin: false, operator: false },
   { feature: "Invite Users — create new accounts",   super_admin: true, admin: false, operator: false },
 ]
 
@@ -112,15 +114,8 @@ export function UserManagementPanel() {
 
     setSaving(true)
     try {
-      const supabase = createClient()
-      const token = (await supabase.auth.getSession()).data.session?.access_token
-
-      const res = await fetch("/api/users/invite", {
+      const res = await fetchWithCsrf("/api/users/invite", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify({
           email: inviteEmail.trim(),
           display_name: inviteDisplayName.trim() || null,
@@ -135,7 +130,7 @@ export function UserManagementPanel() {
         return
       }
 
-      toast.success(`User ${inviteEmail.trim()} invited as ${inviteRole}`)
+      toast.success(`${inviteEmail.trim()} added. No email is sent: ask them to sign in with that Google account.`)
       logAudit("user_invited", "app_users", null, { email: inviteEmail.trim(), role: inviteRole })
       setDialogOpen(false)
       setInviteEmail("")
@@ -146,6 +141,23 @@ export function UserManagementPanel() {
       toast.error("An unexpected error occurred")
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function removeUser(user: AppUser) {
+    if (!confirm(`Remove ${user.email}? They lose access. You can invite them again later.`)) return
+    try {
+      const res = await fetchWithCsrf(`/api/users/${user.id}`, { method: "DELETE" })
+      if (!res.ok) {
+        const err = await res.json()
+        toast.error(`Failed to remove: ${err.error || "Unknown error"}`)
+        return
+      }
+      toast.success(`${user.email} removed`)
+      logAudit("user_removed", "app_users", user.id, { email: user.email, role: user.role })
+      fetchUsers()
+    } catch {
+      toast.error("An unexpected error occurred")
     }
   }
 
@@ -222,6 +234,7 @@ export function UserManagementPanel() {
                   <TableHead>Role</TableHead>
                   <TableHead className="hidden md:table-cell">Last Login</TableHead>
                   <TableHead>Active</TableHead>
+                  {isSuperAdmin && <TableHead><span className="sr-only">Remove</span></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -267,6 +280,20 @@ export function UserManagementPanel() {
                           disabled={!isAdmin}
                         />
                       </TableCell>
+                      {isSuperAdmin && (
+                        <TableCell>
+                          {user.id !== currentUser?.id && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => removeUser(user)}
+                              aria-label={`Remove ${user.email}`}
+                            >
+                              <Trash2 className="size-4 text-destructive" />
+                            </Button>
+                          )}
+                        </TableCell>
+                      )}
                     </TableRow>
                   )
                 })}

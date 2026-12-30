@@ -115,61 +115,61 @@ function SettingsPageInner() {
           >
             <TabsTrigger value="themes">
               <Palette className="size-4" />
-              <span className="hidden sm:inline">Themes</span>
+              <span>Themes</span>
             </TabsTrigger>
             {isAdmin && (
               <TabsTrigger value="email">
                 <Server className="size-4" />
-                <span className="hidden sm:inline">SMTP</span>
+                <span>SMTP</span>
               </TabsTrigger>
             )}
             {isAdmin && (
               <TabsTrigger value="mailing-lists">
                 <Mail className="size-4" />
-                <span className="hidden sm:inline">Mailing Lists</span>
+                <span>Mailing Lists</span>
               </TabsTrigger>
             )}
             {isAdmin && (
               <TabsTrigger value="dispatch">
                 <Clock className="size-4" />
-                <span className="hidden sm:inline">Dispatch Queue</span>
+                <span>Dispatch Queue</span>
               </TabsTrigger>
             )}
             {isAdmin && (
               <TabsTrigger value="history">
                 <History className="size-4" />
-                <span className="hidden sm:inline">Email History</span>
+                <span>Email History</span>
               </TabsTrigger>
             )}
             {isAdmin && (
               <TabsTrigger value="users">
                 <UserCog className="size-4" />
-                <span className="hidden sm:inline">Users</span>
+                <span>Users</span>
               </TabsTrigger>
             )}
             <TabsTrigger value="tags">
               <Tag className="size-4" />
-              <span className="hidden sm:inline">Tags</span>
+              <span>Tags</span>
             </TabsTrigger>
             {isAdmin && (
               <TabsTrigger value="integrations">
                 <Plug className="size-4" />
-                <span className="hidden sm:inline">Integrations</span>
+                <span>Integrations</span>
               </TabsTrigger>
             )}
             <TabsTrigger value="activity">
               <Activity className="size-4" />
-              <span className="hidden sm:inline">Activity Log</span>
+              <span>Activity Log</span>
             </TabsTrigger>
             {isSuperAdmin && (
               <TabsTrigger value="database">
                 <Database className="size-4" />
-                <span className="hidden sm:inline">Database</span>
+                <span>Database</span>
               </TabsTrigger>
             )}
             <TabsTrigger value="about">
               <Info className="size-4" />
-              <span className="hidden sm:inline">About</span>
+              <span>About</span>
             </TabsTrigger>
           </TabsList>
 

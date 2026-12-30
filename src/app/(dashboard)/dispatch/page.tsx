@@ -509,7 +509,7 @@ export default function DispatchQueuePage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Dispatch Queue</h1>
           <p className="text-muted-foreground">
-            Preview, approve, and send queued emails. Create dispatches from the Dashboard.
+            Preview, approve, and send queued emails. Create emails from This Week or Emails.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => window.history.back()}>
@@ -628,7 +628,7 @@ export default function DispatchQueuePage() {
                           <TableHead className="hidden md:table-cell">
                             Scheduled
                           </TableHead>
-                          <TableHead>Status</TableHead>
+                          <TableHead className="hidden sm:table-cell">Status</TableHead>
                           <TableHead className="hidden lg:table-cell">
                             Created
                           </TableHead>
@@ -652,8 +652,9 @@ export default function DispatchQueuePage() {
                                 aria-label={`Select dispatch: ${d.subject}`}
                               />
                             </TableCell>
-                            <TableCell className="max-w-xs font-medium">
+                            <TableCell className="max-w-[180px] font-medium sm:max-w-xs">
                               <span className="truncate block">{d.subject}</span>
+                              <span className="block text-xs capitalize text-muted-foreground sm:hidden">{d.status}</span>
                               <div className="flex items-center gap-1 mt-0.5">
                                 {d.template_type && TEMPLATE_TYPE_LABELS[d.template_type] && (
                                   <Badge variant="outline" className={`text-[10px] ${TEMPLATE_TYPE_LABELS[d.template_type].className}`}>
@@ -675,7 +676,7 @@ export default function DispatchQueuePage() {
                             <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
                               {formatDate(d.scheduled_at)}
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="hidden sm:table-cell">
                               {renderStatusBadge(d.status)}
                             </TableCell>
                             <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">

@@ -217,8 +217,8 @@ export default function EmailsPage() {
                 const last = [...email.sends].reverse().find((s) => s.status === "sent")
                 const failed = email.sends.some((s) => s.status === "failed")
                 return (
-                  <div key={email.id} className="flex items-center gap-2 rounded-xl border p-3">
-                    <button type="button" onClick={() => setEditing(email)} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left">
+                  <div key={email.id} className="flex flex-wrap items-center justify-end gap-2 rounded-xl border p-3">
+                    <button type="button" onClick={() => setEditing(email)} className="flex min-h-[44px] w-full min-w-0 items-center gap-3 text-left sm:w-auto sm:flex-1">
                       <Mail className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{email.name}</span>

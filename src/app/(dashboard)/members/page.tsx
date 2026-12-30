@@ -137,7 +137,7 @@ function MembersPageContent() {
             {stats ? `${stats.total} member${stats.total !== 1 ? "s" : ""} total` : "Loading..."}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setFamilyMergeOpen(true)} title="Merge duplicate families">
             <GitMerge className="size-4" />
           </Button>

@@ -489,7 +489,7 @@ export function EventFormDialog({
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-4 px-4">
             {/* Title + Event Type */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">

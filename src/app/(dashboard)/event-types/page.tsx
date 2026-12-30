@@ -225,7 +225,7 @@ export default function EventTypesPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Event Types</h1>
           <p className="mt-1 text-muted-foreground">
@@ -268,9 +268,13 @@ export default function EventTypesPage() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold truncate">{t.name}</p>
-                      {tmpl && (
-                        <p className="text-xs text-muted-foreground truncate">{tmpl.name}</p>
-                      )}
+                      <p className="text-xs text-muted-foreground truncate">
+                        {t.comm_type === CUSTOM_WEEKLY
+                          ? `Weekly email: ${tmpl?.name ?? "your template"}`
+                          : templateRegistry.get(t.comm_type ?? "")
+                            ? `Weekly email: ${templateRegistry.get(t.comm_type ?? "")!.label} card`
+                            : "No weekly email"}
+                      </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -351,7 +355,7 @@ export default function EventTypesPage() {
             </SheetDescription>
           </SheetHeader>
 
-          <div className="mt-6 space-y-5">
+          <div className="space-y-5 px-4 pb-6">
             {/* Name */}
             <div className="space-y-1.5">
               <Label>Name</Label>
@@ -365,8 +369,8 @@ export default function EventTypesPage() {
             {/* Color + Icon */}
             <div className="space-y-1.5">
               <Label>Color &amp; Icon</Label>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {COLOR_PRESETS.map((c) => (
                     <button
                       key={c}

@@ -621,7 +621,7 @@ export default function TemplatesPage() {
         )}
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            {activeTab ? (editingCustom?.name ?? allTemplateCards.find((c) => c.id === activeTab)?.label ?? "Template") : "Templates"}
+            {activeTab ? (editingCustom?.name ?? allTemplateCards.find((c) => c.id === activeTab)?.label ?? (creatingCustom ? "New Template" : "Template")) : "Templates"}
           </h1>
           <p className="text-muted-foreground text-sm">
             {activeTab ? "Edit template styling and defaults" : "Design how your email cards look. Tap to edit."}
@@ -715,10 +715,10 @@ export default function TemplatesPage() {
 
                   {/* Dashboard Visibility Settings */}
                   <div className="border-t pt-4 space-y-3">
-                    <h3 className="font-medium text-sm">Dashboard Settings</h3>
+                    <h3 className="font-medium text-sm">This Week Settings</h3>
                     <div className="flex items-center justify-between">
                       <Label htmlFor={`${tab.name}-show-dashboard`} className="text-sm">
-                        Show in Dashboard
+                        Show on This Week
                       </Label>
                       <Switch
                         id={`${tab.name}-show-dashboard`}

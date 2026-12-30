@@ -1,5 +1,6 @@
 "use client"
 
+import { fetchWithCsrf } from "@/lib/client-csrf"
 import { useEffect, useState } from "react"
 import { format } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
@@ -300,9 +301,8 @@ export function HostAssignmentSheet({
 
     setSaving(true)
     try {
-      const res = await fetch("/api/signup/assign-hosts", {
+      const res = await fetchWithCsrf("/api/signup/assign-hosts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId,
           assignments: assignable.map((a) => ({

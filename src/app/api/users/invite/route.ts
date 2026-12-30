@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  // Verify caller is admin or super_admin
+  // Only a super admin can invite (matches the permissions table in Settings)
   const { data: caller, error: roleError } = await supabase
     .from("app_users")
     .select("role, is_active")
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Account is deactivated" }, { status: 403 })
   }
 
-  if (caller.role !== "super_admin" && caller.role !== "admin") {
+  if (caller.role !== "super_admin") {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 })
   }
 
@@ -72,23 +72,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "User already exists" }, { status: 409 })
   }
 
-  // Create auth user with admin privileges
-  const { data: authUser, error: createErr } = await adminClient.auth.admin.createUser({
-    email: trimmedEmail,
-    email_confirm: true,
-    user_metadata: { full_name: display_name?.trim() || trimmedEmail },
-  })
+  // Someone who already tried to sign in with Google has an auth account but no access yet
+  const { data: authList, error: listErr } = await adminClient.auth.admin.listUsers({ perPage: 1000 })
+  if (listErr) {
+    return NextResponse.json({ error: listErr.message }, { status: 400 })
+  }
+  let authId = authList.users.find((u) => u.email?.toLowerCase() === trimmedEmail)?.id
+  const createdAuthUser = !authId
 
-  if (createErr || !authUser.user) {
-    return NextResponse.json(
-      { error: createErr?.message || "Failed to create auth user" },
-      { status: 400 }
-    )
+  if (!authId) {
+    const { data: authUser, error: createErr } = await adminClient.auth.admin.createUser({
+      email: trimmedEmail,
+      email_confirm: true,
+      user_metadata: { full_name: display_name?.trim() || trimmedEmail },
+    })
+
+    if (createErr || !authUser.user) {
+      return NextResponse.json(
+        { error: createErr?.message || "Failed to create auth user" },
+        { status: 400 }
+      )
+    }
+    authId = authUser.user.id
   }
 
   // Create app user record
   const { error: insertErr } = await adminClient.from("app_users").insert({
-    id: authUser.user.id,
+    id: authId,
     email: trimmedEmail,
     display_name: display_name?.trim() || null,
     role,
@@ -96,8 +106,8 @@ export async function POST(req: NextRequest) {
   } as never)
 
   if (insertErr) {
-    // Roll back the auth user to avoid orphans
-    await adminClient.auth.admin.deleteUser(authUser.user.id)
+    // Roll back the auth user we just made, to avoid orphans
+    if (createdAuthUser) await adminClient.auth.admin.deleteUser(authId)
     return NextResponse.json(
       { error: `Failed to create app user: ${insertErr.message}` },
       { status: 400 }
@@ -107,7 +117,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     success: true,
     user: {
-      id: authUser.user.id,
+      id: authId,
       email: trimmedEmail,
       role,
     }

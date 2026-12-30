@@ -6,7 +6,9 @@ import { ChevronRight } from "lucide-react"
 import { useBreadcrumbTitle } from "./breadcrumb-context"
 
 const ROUTE_LABELS: Record<string, string> = {
-  "/dashboard": "Dashboard",
+  "/dashboard": "This Week",
+  "/emails": "Emails",
+  "/event-types": "Event Types",
   "/members": "Members",
   "/email": "Email",
   "/settings": "Settings",
@@ -24,11 +26,11 @@ export function DynamicBreadcrumb() {
   const { pageTitle } = useBreadcrumbTitle()
 
   if (pathname === "/dashboard") {
-    return <span className="text-sm font-medium">Dashboard</span>
+    return <span className="text-sm font-medium">This Week</span>
   }
 
   const segments: { label: string; href: string }[] = [
-    { label: "Dashboard", href: "/dashboard" },
+    { label: "Home", href: "/dashboard" },
   ]
 
   if (pathname.startsWith("/members/")) {

@@ -259,6 +259,16 @@ function CardSkeleton() {
 
 // ── Main Component ────────────────────────────────────────────────────────
 
+/** On small screens the editor opens below the cards, out of sight. */
+function showCardEditor() {
+  setTimeout(() => {
+    const editor = document.getElementById("card-editor")
+    if (editor && editor.getBoundingClientRect().top > window.innerHeight * 0.6) {
+      editor.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  }, 50)
+}
+
 export default function DashboardPage() {
   // ---- Global state ----
   const [loading, setLoading] = useState(true)
@@ -3236,7 +3246,7 @@ export default function DashboardPage() {
               return (
                 <button
                   key={eventTypeId}
-                  onClick={() => setActiveCardKey(eventTypeId)}
+                  onClick={() => { setActiveCardKey(eventTypeId); showCardEditor() }}
                   className={`relative flex items-start gap-3 rounded-xl border p-3 text-left transition-all hover:shadow-sm ${
                     isSelected
                       ? "ring-2 ring-offset-1 shadow-sm"
@@ -3393,6 +3403,7 @@ export default function DashboardPage() {
           </div>
 
           {/* ── Expanded card detail ── */}
+          <div id="card-editor" className="scroll-mt-2" />
           {BUILTIN_TEMPLATES.find((t) => t.eventTypeId === activeCardKey) && (() => {
             const tmpl = BUILTIN_TEMPLATES.find((t) => t.eventTypeId === activeCardKey)
             if (!tmpl) return null // Template not loaded yet
