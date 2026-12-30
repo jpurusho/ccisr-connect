@@ -2,7 +2,8 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
 import { ensureCsrfToken } from '@/lib/csrf'
 
-const PUBLIC_ROUTES = ['/login', '/unauthorized', '/api/auth/callback', '/api/cards/preview', '/api/dispatch/cron', '/signup', '/api/signup']
+// Trailing slashes matter: '/signup/' is the public form, '/signups' is the admin page
+const PUBLIC_ROUTES = ['/login', '/unauthorized', '/api/auth/callback', '/api/dispatch/cron', '/signup/', '/api/signup/']
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl

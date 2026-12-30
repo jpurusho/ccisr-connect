@@ -197,6 +197,7 @@ export default function EmailsPage() {
         <p><strong className="text-foreground">Announcing something?</strong> Choose New email. No template or event type is needed.</p>
         <p><strong className="text-foreground">Weekly reminders</strong> such as Bible study or the bulletin are on <Link href="/dashboard" className="underline">This Week</Link>.</p>
         <p><strong className="text-foreground">Want a reusable design?</strong> Create it in <Link href="/templates" className="underline">Templates</Link>, then pick it when you start an email.</p>
+        <p><strong className="text-foreground">Use again</strong> opens a new copy with the same message and recipients, without the event date. The original and its scheduled sends don&apos;t change, and the copy isn&apos;t sent until you send or schedule it.</p>
       </div>
 
       {error ? (

@@ -160,7 +160,7 @@ export default function SignupsPage() {
     const supabase = createClient()
     const { data: formsData } = await supabase
       .from("signup_forms")
-      .select("id, slug, title, description, duration_type, event_date, target_month, target_year, start_date, end_date, auto_close_date, theme, fields, status, visibility, member_autocomplete, max_submissions, allow_duplicates, allow_count_selection, show_responses, show_audit_logs_public, rate_limit_per_hour, hidden_custom_items, muted, created_at")
+      .select("id, slug, title, description, duration_type, event_date, target_month, target_year, start_date, end_date, auto_close_date, theme, fields, status, visibility, member_autocomplete, max_submissions, allow_duplicates, allow_count_selection, show_responses, show_audit_logs_public, rate_limit_per_hour, hidden_custom_items, muted, notify_on_submit, notify_smtp_config_id, notify_mailing_list_id, created_at")
       .order("created_at", { ascending: false })
 
     if (formsData) {

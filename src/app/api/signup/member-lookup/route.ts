@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ results: [] })
   }
 
-  if (form.status !== "active" && form.status !== "draft") {
+  if (form.status !== "active") {
     return NextResponse.json({ results: [] })
   }
 
@@ -72,21 +72,25 @@ export async function POST(req: NextRequest) {
   let members: any[] = []
 
   if (digitsOnly.length >= 3) {
-    // For phone search: fetch more results and filter in JS (since phones have formatting)
-    const { data: allMembers } = await supabase
-      .from("members")
-      .select("id, full_name, cell_phone, email, family_id")
-      .eq("is_active", true)
-      .not("cell_phone", "is", null)
-      .limit(50) // Get more to filter
+    // Phones are stored with formatting, so page through everyone and match digits here
+    const PAGE = 1000
+    const needle = searchQuery.toLowerCase()
+    for (let from = 0; members.length < 5; from += PAGE) {
+      const { data: page } = await supabase
+        .from("members")
+        .select("id, full_name, cell_phone, email, family_id")
+        .eq("is_active", true)
+        .not("cell_phone", "is", null)
+        .order("full_name")
+        .range(from, from + PAGE - 1)
 
-    // Filter by matching digits only
-    members = (allMembers || []).filter(m => {
-      const phoneDigits = (m.cell_phone || "").replace(/\D/g, "")
-      const nameMatch = m.full_name.toLowerCase().includes(searchQuery.toLowerCase())
-      const phoneMatch = phoneDigits.includes(digitsOnly)
-      return nameMatch || phoneMatch
-    }).slice(0, 5) // Take top 5
+      members.push(...(page || []).filter(m =>
+        m.full_name.toLowerCase().includes(needle) ||
+        (m.cell_phone || "").replace(/\D/g, "").includes(digitsOnly)
+      ))
+      if (!page || page.length < PAGE) break
+    }
+    members = members.slice(0, 5)
   } else {
     // Name-only search
     const { data: nameMembers } = await supabase

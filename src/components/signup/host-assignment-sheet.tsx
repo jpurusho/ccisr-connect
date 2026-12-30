@@ -6,6 +6,7 @@ import { format } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
 import { logAudit } from "@/lib/audit"
 import { computeOccurrencesForMonth, buildRotationPreview, type AssignmentPreview } from "@/lib/signup/assign-hosts"
+import { MONTH_NAMES, matchesMonth } from "@/lib/signup/months"
 import {
   Sheet,
   SheetContent,
@@ -44,7 +45,7 @@ interface ResponseWithFamily {
   matchValue: string | number
 }
 
-const MONTHS = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTHS = ["", ...MONTH_NAMES]
 
 export function HostAssignmentSheet({
   open,
@@ -57,12 +58,15 @@ export function HostAssignmentSheet({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [targetMonth, setTargetMonth] = useState(() => new Date().getMonth() + 1)
-  const [targetYear] = useState(() => new Date().getFullYear())
+  const [targetYear, setTargetYear] = useState(() => new Date().getFullYear())
   const [responses, setResponses] = useState<ResponseWithFamily[]>([])
   const [preview, setPreview] = useState<AssignmentPreview[]>([])
   const [eventId, setEventId] = useState<string | null>(null)
   const [eventTitle, setEventTitle] = useState("")
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(null)
+  const [existing, setExisting] = useState<{ date: string; hostFamilyId: string | null; responseId: string | null; status: string | null }[]>([])
+  const thisYear = new Date().getFullYear()
+  const monthResponsesFor = () => responses.filter((r) => matchesMonth(r.matchValue, targetMonth, targetYear))
 
   useEffect(() => {
     if (!open) return
@@ -210,17 +214,19 @@ export function HostAssignmentSheet({
       // Fetch existing instances for this month
       const { data: existingRows } = await supabase
         .from("event_instances")
-        .select("instance_date, host_family_id, signup_response_id")
+        .select("instance_date, host_family_id, signup_response_id, status")
         .eq("event_id", evtId)
         .gte("instance_date", startStr)
         .lte("instance_date", endStr)
-        .returns<{ instance_date: string; host_family_id: string | null; signup_response_id: string | null }[]>()
+        .returns<{ instance_date: string; host_family_id: string | null; signup_response_id: string | null; status: string | null }[]>()
 
       const existingInstances = (existingRows ?? []).map((r) => ({
         date: r.instance_date,
         hostFamilyId: r.host_family_id,
         responseId: r.signup_response_id,
+        status: r.status,
       }))
+      setExisting(existingInstances)
 
       // Also fetch husband/wife names for existing hosts
       const hostFamilyIds = [...new Set((existingRows ?? []).filter((r) => r.host_family_id).map((r) => r.host_family_id!))]
@@ -246,12 +252,7 @@ export function HostAssignmentSheet({
         }
       }
 
-      // Filter responses matching target month
-      const monthResponses = responses.filter((r) => {
-        if (typeof r.matchValue === "number") return r.matchValue === targetMonth
-        const idx = MONTHS.findIndex((m) => m.toLowerCase() === String(r.matchValue).toLowerCase())
-        return idx === targetMonth
-      })
+      const monthResponses = monthResponsesFor()
 
       const p = buildRotationPreview(occurrences, monthResponses, existingInstances)
 
@@ -274,17 +275,16 @@ export function HostAssignmentSheet({
     if (!recurrenceRule) return
     const occurrences = computeOccurrencesForMonth(recurrenceRule, targetYear, targetMonth)
 
-    const monthResponses = responses.filter((r) => {
-      if (typeof r.matchValue === "number") return r.matchValue === targetMonth
-      const idx = MONTHS.findIndex((m) => m.toLowerCase() === String(r.matchValue).toLowerCase())
-      return idx === targetMonth
-    })
+    const monthResponses = monthResponsesFor()
 
     // Shuffle the responses
     const shuffled = [...monthResponses].sort(() => Math.random() - 0.5)
 
-    const p = buildRotationPreview(occurrences, shuffled, [])
+    const p = buildRotationPreview(occurrences, shuffled, existing)
     const withNames = p.map((item) => {
+      if (item.existing) {
+        return { ...item, familyName: preview.find((x) => x.date === item.date)?.familyName ?? null }
+      }
       const resp = shuffled.find((r) => r.responseId === item.responseId)
       return { ...item, familyName: resp?.familyName ?? null, memberName: resp?.memberName ?? null }
     })
@@ -320,7 +320,8 @@ export function HostAssignmentSheet({
       }
 
       const result = await res.json()
-      toast.success(`Assigned ${result.created + result.updated} host${result.created + result.updated > 1 ? "s" : ""} to calendar`)
+      const assigned = result.created + result.updated
+      toast.success(`Assigned ${assigned} host${assigned !== 1 ? "s" : ""} to calendar${result.skipped ? `, skipped ${result.skipped} already set` : ""}`)
       logAudit("hosts_assigned_from_signup", "event_instances", eventId, {
         formId,
         month: targetMonth,
@@ -354,14 +355,24 @@ export function HostAssignmentSheet({
             {/* Month selector */}
             <div className="flex items-center gap-3">
               <CalendarDays className="size-4 text-muted-foreground" />
-              <Select value={String(targetMonth)} onValueChange={(v) => { if (v) setTargetMonth(parseInt(v, 10)) }}>
+              <Select
+                value={`${targetYear}-${targetMonth}`}
+                onValueChange={(v) => {
+                  if (!v) return
+                  const [y, m] = v.split("-").map(Number)
+                  setTargetYear(y)
+                  setTargetMonth(m)
+                }}
+              >
                 <SelectTrigger className="w-40">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {MONTHS.slice(1).map((m, i) => (
-                    <SelectItem key={i + 1} value={String(i + 1)}>{m} {targetYear}</SelectItem>
-                  ))}
+                  {[thisYear, thisYear + 1].flatMap((y) =>
+                    MONTH_NAMES.map((m, i) => (
+                      <SelectItem key={`${y}-${i + 1}`} value={`${y}-${i + 1}`}>{m} {y}</SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
               <Button variant="ghost" size="sm" onClick={handleShuffle} title="Shuffle rotation order">
@@ -371,11 +382,7 @@ export function HostAssignmentSheet({
 
             {/* Responses available */}
             <div className="text-sm text-muted-foreground">
-              {responses.filter((r) => {
-                if (typeof r.matchValue === "number") return r.matchValue === targetMonth
-                const idx = MONTHS.findIndex((m) => m.toLowerCase() === String(r.matchValue).toLowerCase())
-                return idx === targetMonth
-              }).length} unassigned response{responses.length !== 1 ? "s" : ""} for {MONTHS[targetMonth]}
+              {monthResponsesFor().length} unassigned response{monthResponsesFor().length !== 1 ? "s" : ""} for {MONTHS[targetMonth]}
             </div>
 
             {/* Preview table */}
@@ -406,6 +413,8 @@ export function HostAssignmentSheet({
                     <div className="flex-1 min-w-0">
                       {item.familyName ? (
                         <p className="text-sm truncate">{item.familyName}</p>
+                      ) : item.cancelled ? (
+                        <p className="text-sm text-muted-foreground italic">Cancelled</p>
                       ) : isPast ? (
                         <p className="text-sm text-muted-foreground italic">Past</p>
                       ) : (

@@ -49,6 +49,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import type { CalendarEvent } from "./types"
+import { writeError } from "@/lib/calendar-utils"
 
 interface EventDetailDialogProps {
   event: CalendarEvent | null
@@ -96,24 +97,26 @@ function DateEditInline({ event, onSaved }: { event: CalendarEvent; onSaved: () 
     const supabase = createClient()
 
     if (event.kind === "birthday" && event.memberId) {
-      const { error } = await supabase
+      const failed = writeError(await supabase
         .from("members")
         .update({ birth_month: month, birth_day: day } as never)
         .eq("id", event.memberId)
-      if (error) {
-        toast.error("Failed to update birthday")
+        .select("id"))
+      if (failed) {
+        toast.error(`Failed to update birthday: ${failed}`)
       } else {
         toast.success("Birthday updated")
         setEditing(false)
         onSaved()
       }
     } else if (event.kind === "anniversary" && event.anniversaryId) {
-      const { error } = await supabase
+      const failed = writeError(await supabase
         .from("wedding_anniversaries")
         .update({ anniversary_month: month, anniversary_day: day } as never)
         .eq("id", event.anniversaryId)
-      if (error) {
-        toast.error("Failed to update anniversary")
+        .select("id"))
+      if (failed) {
+        toast.error(`Failed to update anniversary: ${failed}`)
       } else {
         toast.success("Anniversary updated")
         setEditing(false)
@@ -243,9 +246,9 @@ function BreakManager({ eventId, eventDate, onBreakChanged }: { eventId: string;
     if (!confirm(confirmMessage)) return
 
     const supabase = createClient()
-    const { error } = await supabase.from("event_breaks").delete().eq("id", id)
-    if (error) {
-      toast.error(`Failed: ${error.message}`)
+    const failed = writeError(await supabase.from("event_breaks").delete().eq("id", id).select("id"))
+    if (failed) {
+      toast.error(`Failed: ${failed}`)
     } else {
       toast.success("Break removed")
       setBreaks((prev) => prev.filter((b) => b.id !== id))
@@ -266,13 +269,14 @@ function BreakManager({ eventId, eventDate, onBreakChanged }: { eventId: string;
   async function saveEditBreak(id: string) {
     setSaving(true)
     const supabase = createClient()
-    const { error } = await supabase
+    const failed = writeError(await supabase
       .from("event_breaks")
       .update({ message: editMessage.trim() || null } as never)
       .eq("id", id)
+      .select("id"))
 
-    if (error) {
-      toast.error(`Failed: ${error.message}`)
+    if (failed) {
+      toast.error(`Failed: ${failed}`)
     } else {
       toast.success("Break message updated")
       setBreaks((prev) => prev.map((b) => (b.id === id ? { ...b, message: editMessage.trim() || null } : b)))
@@ -693,7 +697,7 @@ export function EventDetailDialog({
                   Delete
                 </Button>
               )}
-              {event.status !== "cancelled" && event.instanceId && (
+              {event.status !== "cancelled" && (
                 <Button
                   variant="outline"
                   size="sm"

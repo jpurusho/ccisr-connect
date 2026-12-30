@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/client"
 import { fetchWithCsrf } from "@/lib/client-csrf"
 import { sanitizeHtml } from "@/lib/sanitize-html"
 import { logAudit } from "@/lib/audit"
+import { enabledSmartSections } from "@/lib/emails/content"
 import { isWaiting, scheduleError, isPastEvent } from "@/lib/emails/schedule"
 import {
   applyTemplate,
@@ -89,6 +90,8 @@ export function EmailEditorSheet({
   const past = !initial.isNew && isPastEvent(initial.meta.eventDate, today)
   const readOnly = past || !initial.isActive
   const html = useMemo(() => emailHtml(email, smartContext), [email, smartContext])
+  // Saving before birthdays and anniversaries arrive would drop those sections
+  const waitingForData = !smartContext && enabledSmartSections(email.meta.visualConfig).length > 0
 
   function update(patch: Partial<Email>) {
     setEmail((prev) => ({ ...prev, ...patch }))
@@ -276,7 +279,7 @@ export function EmailEditorSheet({
                 <Input id="em-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Reminder" />
               </div>
               <div className="flex flex-wrap items-end gap-2">
-                <Button onClick={handleSend} className="min-h-[44px]">
+                <Button onClick={handleSend} disabled={waitingForData} className="min-h-[44px]">
                   {busy === "send" ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                   Send now
                 </Button>
@@ -284,7 +287,7 @@ export function EmailEditorSheet({
                   <Label htmlFor="em-date">Or on a date</Label>
                   <Input id="em-date" type="date" min={today} max={email.meta.eventDate ?? undefined} value={date} onChange={(e) => setDate(e.target.value)} />
                 </div>
-                <Button variant="outline" onClick={handleSchedule} className="min-h-[44px]">
+                <Button variant="outline" onClick={handleSchedule} disabled={waitingForData} className="min-h-[44px]">
                   {busy === "schedule" ? <Loader2 className="size-4 animate-spin" /> : <CalendarClock className="size-4" />}
                   Schedule
                 </Button>
@@ -294,7 +297,7 @@ export function EmailEditorSheet({
               </p>
             </section>
 
-            <Button variant="secondary" onClick={handleSave} className="min-h-[44px]">
+            <Button variant="secondary" onClick={handleSave} disabled={waitingForData} className="min-h-[44px]">
               {busy === "save" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
               Save without sending
             </Button>

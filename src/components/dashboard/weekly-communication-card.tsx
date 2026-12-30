@@ -374,10 +374,8 @@ export function WeeklyCommunicationCard({
           <Button
             variant={editing ? "default" : "outline"}
             size="sm"
-            onClick={() => {
-              if (editing && onCancel) onCancel()
-              setEditing((prev) => !prev)
-            }}
+            // Closing keeps the edits; only "Cancel" throws them away
+            onClick={() => setEditing((prev) => !prev)}
             style={editing ? { backgroundColor: accentColor } : undefined}
             className={editing ? "text-white hover:opacity-90 min-h-[44px]" : "min-h-[44px]"}
           >

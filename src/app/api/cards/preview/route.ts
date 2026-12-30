@@ -12,6 +12,8 @@ import { ApiError } from "@/lib/api-response";
 import { cardPreviewSchema, validateRequest } from "@/lib/validation-schemas";
 import type { CardType } from "@/types/api";
 
+const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }
+
 export async function GET(request: NextRequest) {
   // Rate limiting: 30 requests per hour per IP
   const rateLimit = rateLimitByIp(request, {
@@ -48,12 +50,19 @@ export async function GET(request: NextRequest) {
 
   const { type } = validation.data;
 
+  // Query values end up inside the HTML, so escape them; links must be web addresses
+  const text = (key: string) => searchParams.get(key)?.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]) || undefined;
+  const link = (key: string) => {
+    const value = text(key);
+    return value && /^https?:\/\//i.test(value) ? value : undefined;
+  };
+
   let html = "";
 
   switch (type) {
     case "birthday":
       html = buildBirthdayCard({
-        weekLabel: searchParams.get("week") || "April 27 – May 3",
+        weekLabel: text("week") || "April 27 – May 3",
         birthdays: [
           { name: "Joshua Ravikumar", date: "4/29" },
           { name: "Priyadharsini Kingsly", date: "5/1" },
@@ -64,7 +73,7 @@ export async function GET(request: NextRequest) {
 
     case "anniversary":
       html = buildAnniversaryCard({
-        weekLabel: searchParams.get("week") || "April 27 – May 3",
+        weekLabel: text("week") || "April 27 – May 3",
         anniversaries: [
           { husbandName: "Prabin", wifeName: "Divya", date: "4/27", years: 15 },
           { husbandName: "Christudass", wifeName: "Reenie", date: "4/30" },
@@ -74,46 +83,46 @@ export async function GET(request: NextRequest) {
 
     case "bible_study":
       html = buildBibleStudyCard({
-        date: searchParams.get("date") || "Friday, May 2nd",
-        time: searchParams.get("time") || "7:30 PM",
-        topic: searchParams.get("topic") || "Studying the Book of Acts",
-        hostNames: searchParams.get("host") || "Jerome & Sunitha",
-        address: searchParams.get("address") || "2652 Piccadilly Circle",
+        date: text("date") || "Friday, May 2nd",
+        time: text("time") || "7:30 PM",
+        topic: text("topic") || "Studying the Book of Acts",
+        hostNames: text("host") || "Jerome & Sunitha",
+        address: text("address") || "2652 Piccadilly Circle",
         city: "San Ramon, CA 94582",
-        phone: searchParams.get("phone") || "510-676-2224",
+        phone: text("phone") || "510-676-2224",
       });
       break;
 
     case "womens_study":
       html = buildWomensStudyCard({
         topic:
-          searchParams.get("topic") ||
+          text("topic") ||
           "Building a Relationship with God",
-        date: searchParams.get("date") || "Wednesday, May 7th",
-        time: searchParams.get("time") || "7:00 PM",
-        zoomLink: searchParams.get("zoom") || "https://zoom.us/j/example",
+        date: text("date") || "Wednesday, May 7th",
+        time: text("time") || "7:00 PM",
+        zoomLink: link("zoom") || "https://zoom.us/j/example",
       });
       break;
 
     case "prayer_meeting":
       html = buildPrayerMeetingCard({
-        hostNames: searchParams.get("host") || "John & Anita",
+        hostNames: text("host") || "John & Anita",
         address:
-          searchParams.get("address") || "3607 McCormick Ct",
+          text("address") || "3607 McCormick Ct",
         city: "Dublin, CA 94568",
-        phone: searchParams.get("phone") || "650-766-4669",
-        date: searchParams.get("date") || "Saturday, May 2nd",
-        time: searchParams.get("time") || "6:30 PM",
+        phone: text("phone") || "650-766-4669",
+        date: text("date") || "Saturday, May 2nd",
+        time: text("time") || "6:30 PM",
         dinnerNote:
-          searchParams.get("dinner") || "Dinner provided by the host family",
-        signupLink: searchParams.get("signup") || undefined,
+          text("dinner") || "Dinner provided by the host family",
+        signupLink: link("signup") || undefined,
       });
       break;
 
     case "bulletin":
       html = buildBulletinCard({
         weekLabel:
-          searchParams.get("week") || "Week of April 27 – May 3, 2026",
+          text("week") || "Week of April 27 – May 3, 2026",
         birthdays: [
           { name: "Joshua Ravikumar", date: "4/29" },
           { name: "Priyadharsini Kingsly", date: "5/1" },

@@ -85,6 +85,7 @@ export function MemberFormDialog({
   const [zip, setZip] = useState("")
   const [homePhone, setHomePhone] = useState("")
   const [addressDirty, setAddressDirty] = useState(false)
+  const [homePhoneDirty, setHomePhoneDirty] = useState(false)
 
   // Tags
   const [availableTags, setAvailableTags] = useState<Tag[]>([])
@@ -154,6 +155,7 @@ export function MemberFormDialog({
     setAddrState(addr?.state ?? "")
     setZip(addr?.zip ?? "")
     setAddressDirty(false)
+    setHomePhoneDirty(false)
     const fam = famRes.data as { home_phone: string | null } | null
     setHomePhone(fam?.home_phone ?? "")
   }
@@ -214,6 +216,7 @@ export function MemberFormDialog({
       setZip("")
       setHomePhone("")
       setAddressDirty(false)
+      setHomePhoneDirty(false)
       setSelectedTagIds(new Set())
       setFieldErrors({})
     }
@@ -326,7 +329,7 @@ export function MemberFormDialog({
         if (member.is_active !== isActive) changedFields.is_active = { from: member.is_active, to: isActive }
         if (member.is_newcomer !== isNewcomer) changedFields.is_newcomer = { from: member.is_newcomer, to: isNewcomer }
         if ((member.notes ?? "") !== notes.trim()) changedFields.notes_changed = true
-        if (addressDirty) changedFields.address_updated = true
+        if (addressDirty || homePhoneDirty) changedFields.address_updated = true
         logAudit("member_updated", "members", member.id, changedFields)
 
         // Clean up orphaned old family if member was moved
@@ -403,6 +406,7 @@ export function MemberFormDialog({
         logAudit("member_created", "members", resolvedMemberId, { name: fullName, family: familyName, role: roleInFamily, email: email.trim() || undefined })
       }
 
+      const failed: string[] = []
       // Save address and home phone for the family
       if (resolvedFamilyId && addressDirty) {
         const hasAddress = street.trim() || city.trim() || addrState.trim() || zip.trim()
@@ -426,44 +430,59 @@ export function MemberFormDialog({
 
           if (existingAddr) {
             const prev = (existingAddr as { id: string; full_address: string | null })
-            await supabase
+            const { error: addrError } = await supabase
               .from("addresses")
               .update(addrPayload as never)
               .eq("id", prev.id)
+            if (addrError) failed.push("address")
             const familyName = families.find((f) => f.id === resolvedFamilyId)?.family_name
             logAudit("address_updated", "addresses", prev.id, { family: familyName, from: prev.full_address, to: fullAddress })
           } else {
-            await supabase
+            const { error: addrError } = await supabase
               .from("addresses")
               .insert({
                 family_id: resolvedFamilyId,
                 ...addrPayload,
                 is_current: true,
               } as never)
+            if (addrError) failed.push("address")
             const familyName = families.find((f) => f.id === resolvedFamilyId)?.family_name
             logAudit("address_created", "addresses", null, { family: familyName, address: fullAddress })
           }
+        } else {
+          // Every field blanked: retire the current address (kept as history)
+          const { error: clearError } = await supabase
+            .from("addresses")
+            .update({ is_current: false } as never)
+            .eq("family_id", resolvedFamilyId)
+            .eq("is_current", true)
+          if (clearError) failed.push("address")
         }
+      }
 
-        if (homePhone.trim()) {
-          await supabase
-            .from("families")
-            .update({ home_phone: homePhone.trim() } as never)
-            .eq("id", resolvedFamilyId)
-        }
+      if (resolvedFamilyId && homePhoneDirty) {
+        const { error: phoneError } = await supabase
+          .from("families")
+          .update({ home_phone: homePhone.trim() || null } as never)
+          .eq("id", resolvedFamilyId)
+        if (phoneError) failed.push("home phone")
       }
 
       // Sync tags
       if (resolvedMemberId) {
         if (isEditing) {
-          await supabase.from("member_tags").delete().eq("member_id", resolvedMemberId)
+          const { error: clearTags } = await supabase.from("member_tags").delete().eq("member_id", resolvedMemberId)
+          if (clearTags) failed.push("tags")
         }
         if (selectedTagIds.size > 0) {
-          await supabase.from("member_tags").insert(
+          const { error: tagError } = await supabase.from("member_tags").insert(
             [...selectedTagIds].map((tagId) => ({ member_id: resolvedMemberId!, tag_id: tagId })) as never
           )
+          if (tagError) failed.push("tags")
         }
       }
+
+      if (failed.length) toast.error(`Member saved, but these were not: ${[...new Set(failed)].join(", ")}`)
 
       onOpenChange(false)
       onSuccess?.()
@@ -670,7 +689,7 @@ export function MemberFormDialog({
               id="homePhone"
               type="tel"
               value={homePhone}
-              onChange={(e) => setHomePhone(e.target.value)}
+              onChange={(e) => { setHomePhone(e.target.value); setHomePhoneDirty(true) }}
               placeholder="(555) 123-4567"
               autoComplete="off"
               data-1p-ignore

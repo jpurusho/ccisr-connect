@@ -124,8 +124,9 @@ export function SmtpConfigPanel() {
         from_name: fromName.trim() || name.trim(),
         from_email: fromEmail.trim(),
         is_admin_only: isAdminOnly,
-        is_active: true,
       }
+      // Editing must not switch a disabled account back on
+      if (!editingConfig) payload.is_active = true
 
       if (password) {
         payload.encrypted_password = password

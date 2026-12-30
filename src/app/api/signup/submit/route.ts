@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import nodemailer from "nodemailer"
 import { buildFormSchema, type SignupFieldConfig } from "@/lib/signup/field-registry"
@@ -248,7 +248,11 @@ export async function POST(req: NextRequest) {
 
   // Notify (best-effort, don't fail the response)
   if (form.notify_on_submit && form.notify_smtp_config_id) {
-    notifyAdmin(supabase, form.title || form.slug, sanitized, fields, form.notify_smtp_config_id, form.notify_mailing_list_id).catch(() => {})
+    // after() keeps the serverless function alive until the mail has gone
+    after(() =>
+      notifyAdmin(supabase, form.title || form.slug, sanitized, fields, form.notify_smtp_config_id, form.notify_mailing_list_id)
+        .catch((err) => console.error("Signup notification failed", err))
+    )
   }
 
   return successResponse({ success: true }, StatusCode.CREATED)
@@ -275,15 +279,18 @@ async function notifyAdmin(
   if (mailingListId) {
     const { data: members } = await supabase
       .from("mailing_list_members")
-      .select("email")
+      .select("external_email, members(email)")
       .eq("mailing_list_id", mailingListId)
-    recipients = (members ?? []).map((m: { email: string }) => m.email).filter(Boolean)
+    recipients = ((members ?? []) as unknown as { external_email: string | null; members: { email: string | null } | null }[])
+      .map((m) => m.members?.email || m.external_email || "")
+      .filter(Boolean)
   }
   if (recipients.length === 0) {
     const { data: admins } = await supabase
       .from("app_users")
       .select("email")
       .in("role", ["super_admin", "admin"])
+      .eq("is_active", true)
       .limit(5)
     recipients = (admins ?? []).map((a: { email: string }) => a.email).filter(Boolean)
   }

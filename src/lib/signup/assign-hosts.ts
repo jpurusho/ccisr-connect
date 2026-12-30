@@ -1,4 +1,4 @@
-import { startOfMonth, endOfMonth } from "date-fns"
+import { startOfMonth, endOfMonth, format } from "date-fns"
 import { getOccurrences } from "@/lib/recurrence"
 
 export interface HostAssignment {
@@ -16,6 +16,7 @@ export interface AssignmentPreview {
   responseId: string | null
   memberName: string | null
   existing: boolean
+  cancelled?: boolean
 }
 
 export function computeOccurrencesForMonth(
@@ -31,48 +32,34 @@ export function computeOccurrencesForMonth(
 export function buildRotationPreview(
   occurrences: Date[],
   responses: { responseId: string; familyId: string; familyName: string; memberName: string }[],
-  existingInstances: { date: string; hostFamilyId: string | null; responseId: string | null }[]
+  existingInstances: { date: string; hostFamilyId: string | null; responseId: string | null; status?: string | null }[],
+  today: string = format(new Date(), "yyyy-MM-dd")
 ): AssignmentPreview[] {
   const existingMap = new Map(existingInstances.map((i) => [i.date, i]))
-  const preview: AssignmentPreview[] = []
-
   let responseIdx = 0
 
-  for (const occ of occurrences) {
-    const dateStr = occ.toISOString().slice(0, 10)
-    const existing = existingMap.get(dateStr)
+  return occurrences.map((occ) => {
+    const date = format(occ, "yyyy-MM-dd")
+    const existing = existingMap.get(date)
+    const empty = { date, familyId: null, familyName: null, responseId: null, memberName: null, existing: false }
 
-    if (existing?.hostFamilyId && existing?.responseId) {
-      preview.push({
-        date: dateStr,
-        familyId: existing.hostFamilyId,
-        familyName: null,
-        responseId: existing.responseId,
-        memberName: null,
-        existing: true,
-      })
-    } else if (responses.length > 0) {
-      const resp = responses[responseIdx % responses.length]
-      preview.push({
-        date: dateStr,
-        familyId: resp.familyId,
-        familyName: resp.familyName,
-        responseId: resp.responseId,
-        memberName: resp.memberName,
-        existing: false,
-      })
-      responseIdx++
-    } else {
-      preview.push({
-        date: dateStr,
-        familyId: null,
-        familyName: null,
-        responseId: null,
-        memberName: null,
-        existing: false,
-      })
+    if (existing?.status === "cancelled") return { ...empty, cancelled: true }
+
+    // A host already on the calendar wins, whether it came from a signup or was typed in
+    if (existing?.hostFamilyId) {
+      return { ...empty, familyId: existing.hostFamilyId, responseId: existing.responseId, existing: true }
     }
-  }
 
-  return preview
+    if (date < today || responses.length === 0) return empty
+
+    const resp = responses[responseIdx++ % responses.length]
+    return {
+      date,
+      familyId: resp.familyId,
+      familyName: resp.familyName,
+      responseId: resp.responseId,
+      memberName: resp.memberName,
+      existing: false,
+    }
+  })
 }

@@ -122,34 +122,37 @@ export function FamilyView({ searchQuery, filter, cityFilter }: FamilyViewProps)
       return
     }
 
+    const failed: string[] = []
+    const check = (what: string, result: { error: unknown }) => { if (result.error) failed.push(what) }
+
     // Update/upsert address
     const addr = editFamily.addresses.find((a) => a.is_current)
     const fullAddress = [editForm.street, editForm.city, editForm.state, editForm.zip].filter(Boolean).join(", ")
     if (addr) {
-      await supabase.from("addresses").update({
-        street: editForm.street.trim() || null,
-        city: editForm.city.trim() || null,
-        state: editForm.state.trim() || null,
-        zip: editForm.zip.trim() || null,
+      check("address", await supabase.from("addresses").update({
+        street: editForm.street.trim(),
+        city: editForm.city.trim(),
+        state: editForm.state.trim(),
+        zip: editForm.zip.trim(),
         full_address: fullAddress || null,
-      } as never).eq("id", addr.id)
+      } as never).eq("id", addr.id))
     } else if (fullAddress) {
-      await supabase.from("addresses").insert({
+      check("address", await supabase.from("addresses").insert({
         family_id: editFamily.id,
-        street: editForm.street.trim() || null,
-        city: editForm.city.trim() || null,
-        state: editForm.state.trim() || null,
-        zip: editForm.zip.trim() || null,
+        street: editForm.street.trim(),
+        city: editForm.city.trim(),
+        state: editForm.state.trim(),
+        zip: editForm.zip.trim(),
         full_address: fullAddress || null,
         is_current: true,
-      } as never)
+      } as never))
     }
 
     // Update each member
     for (const mf of editForm.members) {
       const lastName = nameChanged ? newName : mf.lastName.trim()
       const fullName = `${mf.firstName.trim()} ${lastName}`
-      await supabase.from("members").update({
+      check(fullName, await supabase.from("members").update({
         first_name: mf.firstName.trim(),
         last_name: lastName,
         full_name: fullName,
@@ -159,7 +162,7 @@ export function FamilyView({ searchQuery, filter, cityFilter }: FamilyViewProps)
         birth_month: mf.birthMonth ? parseInt(mf.birthMonth, 10) : null,
         birth_day: mf.birthDay ? parseInt(mf.birthDay, 10) : null,
         birth_year: mf.birthYear ? parseInt(mf.birthYear, 10) : null,
-      } as never).eq("id", mf.id)
+      } as never).eq("id", mf.id))
     }
 
     // Upsert anniversary
@@ -180,12 +183,12 @@ export function FamilyView({ searchQuery, filter, cityFilter }: FamilyViewProps)
         anniversary_year: annivYear,
       }
       if (existingAnniv) {
-        await supabase.from("wedding_anniversaries").update(annivPayload as never).eq("id", existingAnniv.id)
+        check("anniversary", await supabase.from("wedding_anniversaries").update(annivPayload as never).eq("id", existingAnniv.id))
       } else {
-        await supabase.from("wedding_anniversaries").insert(annivPayload as never)
+        check("anniversary", await supabase.from("wedding_anniversaries").insert(annivPayload as never))
       }
     } else if (existingAnniv && !annivMonth && !annivDay) {
-      await supabase.from("wedding_anniversaries").delete().eq("id", existingAnniv.id)
+      check("anniversary", await supabase.from("wedding_anniversaries").delete().eq("id", existingAnniv.id))
     }
 
     // Refresh local state
@@ -204,6 +207,12 @@ export function FamilyView({ searchQuery, filter, cityFilter }: FamilyViewProps)
       ...(nameChanged ? { old_name: oldName } : {}),
       members_updated: editForm.members.length,
     })
+    if (failed.length) {
+      // Keep the form open so nothing typed is lost
+      toast.error(`Not saved: ${failed.join(", ")}`)
+      setSaving(false)
+      return
+    }
     toast.success(`${newName} family updated`)
     setEditFamily(null)
     setEditForm(null)

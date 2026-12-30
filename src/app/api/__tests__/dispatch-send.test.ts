@@ -25,6 +25,14 @@ vi.mock('@/lib/validation-schemas', () => ({
   })),
 }))
 
+/** `update().eq().in().select()` for the claim; `update().eq()` for status writes. */
+const claimResult = (rows: { id: string }[]) => {
+  const chain = { eq: vi.fn(), in: vi.fn(), select: vi.fn(async () => ({ data: rows, error: null })) }
+  chain.eq.mockReturnValue(chain)
+  chain.in.mockReturnValue(chain)
+  return chain
+}
+
 describe('POST /api/dispatch/send', () => {
   const mockRequest = (body: unknown) => {
     const req = new NextRequest('https://test.example.com/api/dispatch/send', {
@@ -78,7 +86,7 @@ describe('POST /api/dispatch/send', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockDispatch, error: null }),
-          update: vi.fn().mockReturnThis(),
+          update: vi.fn(() => claimResult([{ id: 'dispatch-1' }])),
         }
       }
       if (table === 'smtp_configs') {
@@ -192,7 +200,7 @@ describe('POST /api/dispatch/send', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockDispatch, error: null }),
-          update: vi.fn().mockReturnThis(),
+          update: vi.fn(() => claimResult([{ id: 'dispatch-1' }])),
         }
       }
       return { select: vi.fn().mockReturnThis() }
@@ -231,7 +239,7 @@ describe('POST /api/dispatch/send', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockDispatch, error: null }),
-          update: vi.fn().mockReturnThis(),
+          update: vi.fn(() => claimResult([{ id: 'dispatch-1' }])),
         }
       }
       if (table === 'smtp_configs') {
@@ -290,7 +298,7 @@ describe('POST /api/dispatch/send', () => {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           single: vi.fn().mockResolvedValue({ data: mockDispatch, error: null }),
-          update: vi.fn().mockReturnThis(),
+          update: vi.fn(() => claimResult([{ id: 'dispatch-1' }])),
         }
       }
       if (table === 'smtp_configs') {
@@ -326,5 +334,19 @@ describe('POST /api/dispatch/send', () => {
 
     expect(data.error).toBe('SMTP connection failed')
     expect(response.status).toBe(500)
+  })
+
+  it('should not send a row another request has already claimed', async () => {
+    mockSupabaseClient.from.mockImplementation(() => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: 'dispatch-1', status: 'sending' }, error: null }),
+      update: vi.fn(() => claimResult([])),
+    }))
+
+    const response = await POST(mockRequest({ dispatchId: 'dispatch-1' }))
+
+    expect(response.status).toBe(409)
+    expect(mockTransporter.sendMail).not.toHaveBeenCalled()
   })
 })

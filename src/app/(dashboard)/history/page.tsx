@@ -72,6 +72,7 @@ interface DispatchRecord {
 }
 
 const PAGE_SIZE = 20
+const PURGEABLE: DispatchStatus[] = ["sent", "failed", "cancelled"]
 
 const STATUS_COLORS: Record<string, string> = {
   sent: "default",
@@ -96,6 +97,19 @@ export default function HistoryPage() {
   const [previewSubject, setPreviewSubject] = useState("")
   const [purgeOpen, setPurgeOpen] = useState(false)
   const [purging, setPurging] = useState(false)
+  const [purgeCount, setPurgeCount] = useState<number | null>(null)
+
+  // The list and Purge must agree on what "filtered" means
+  const applyFilters = useCallback(
+    <Q extends { ilike: (c: string, v: string) => Q; eq: (c: "status", v: DispatchStatus) => Q; gte: (c: string, v: string) => Q; lte: (c: string, v: string) => Q }>(query: Q): Q => {
+      if (search.trim()) query = query.ilike("subject", `%${search.trim()}%`)
+      if (statusFilter !== "all") query = query.eq("status", statusFilter as DispatchStatus)
+      if (dateFrom) query = query.gte("created_at", dateFrom)
+      if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59")
+      return query
+    },
+    [search, statusFilter, dateFrom, dateTo]
+  )
 
   const fetchDispatches = useCallback(async () => {
     setLoading(true)
@@ -106,35 +120,44 @@ export default function HistoryPage() {
       .order("created_at", { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
 
-    if (search.trim()) query = query.ilike("subject", `%${search.trim()}%`)
-    if (statusFilter !== "all") query = query.eq("status", statusFilter as DispatchStatus)
-    if (dateFrom) query = query.gte("created_at", dateFrom)
-    if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59")
+    query = applyFilters(query)
 
     const { data, count } = await query
     if (data) setDispatches(data)
     setTotal(count ?? 0)
     setLoading(false)
-  }, [page, search, statusFilter, dateFrom, dateTo])
+  }, [page, applyFilters])
 
   useEffect(() => { fetchDispatches() }, [fetchDispatches])
   useEffect(() => { setPage(0) }, [search, statusFilter, dateFrom, dateTo])
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
+  // Purge only clears finished history; waiting emails are never deleted here
+  const canPurge = statusFilter === "all" || PURGEABLE.includes(statusFilter as DispatchStatus)
+
+  async function openPurge() {
+    setPurgeCount(null)
+    setPurgeOpen(true)
+    const { count } = await applyFilters(
+      createClient().from("dispatch_queue").select("id", { count: "exact", head: true })
+    ).in("status", PURGEABLE)
+    setPurgeCount(count ?? 0)
+  }
+
   async function handlePurge() {
     setPurging(true)
-    const supabase = createClient()
-    let query = supabase.from("dispatch_queue").delete()
-    if (statusFilter !== "all") query = query.eq("status", statusFilter as DispatchStatus)
-    else query = query.gte("created_at", "1970-01-01")
-    const { error } = await query
+    const { data, error } = await applyFilters(createClient().from("dispatch_queue").delete())
+      .in("status", PURGEABLE)
+      .select("id")
     const { toast } = await import("sonner")
     if (error) {
       toast.error(`Purge failed: ${error.message}`)
+    } else if (!data?.length) {
+      toast.error("Nothing was deleted")
     } else {
-      toast.success("Dispatches purged")
-      await logAudit("dispatches_purged", "dispatch_queue", null, { statusFilter })
+      toast.success(`${data.length} deleted`)
+      await logAudit("dispatches_purged", "dispatch_queue", null, { statusFilter, search, dateFrom, dateTo, count: data.length })
       fetchDispatches()
     }
     setPurging(false)
@@ -182,8 +205,8 @@ export default function HistoryPage() {
               <CardTitle className="flex items-center gap-2"><History className="size-5" />Dispatches</CardTitle>
               <CardDescription>{total} dispatch{total !== 1 ? "es" : ""}</CardDescription>
             </div>
-            {total > 0 && (
-              <Button variant="outline" size="sm" onClick={() => setPurgeOpen(true)} className="text-destructive">
+            {total > 0 && canPurge && (
+              <Button variant="outline" size="sm" onClick={openPurge} className="text-destructive">
                 <Trash2 className="size-3.5" data-icon="inline-start" />Purge
               </Button>
             )}
@@ -266,11 +289,15 @@ export default function HistoryPage() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><AlertTriangle className="size-5 text-destructive" />Purge Dispatches</DialogTitle>
-            <DialogDescription>This will permanently delete {statusFilter !== "all" ? `all "${statusFilter}" dispatches` : "all dispatches"}.</DialogDescription>
+            <DialogDescription>
+              {purgeCount === null
+                ? "Counting..."
+                : `This will permanently delete ${purgeCount} finished email record${purgeCount === 1 ? "" : "s"}${search.trim() || dateFrom || dateTo || statusFilter !== "all" ? " matching your filters" : ""}. Emails still waiting to be sent are kept.`}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPurgeOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handlePurge} disabled={purging}>{purging ? "Purging..." : "Purge"}</Button>
+            <Button variant="destructive" onClick={handlePurge} disabled={purging || !purgeCount}>{purging ? "Purging..." : "Purge"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

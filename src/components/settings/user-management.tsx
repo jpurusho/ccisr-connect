@@ -57,7 +57,7 @@ const ROLE_PERMISSIONS: { feature: string; super_admin: PermValue; admin: PermVa
   { feature: "Dispatch History — view",              super_admin: true, admin: true, operator: "read-only" },
   { feature: "SMTP Configs — manage",                super_admin: true, admin: true, operator: "read-only" },
   { feature: "Audit Log — view",                     super_admin: true, admin: true, operator: "read-only" },
-  { feature: "User Management — view/edit/deactivate", super_admin: true, admin: true, operator: false },
+  { feature: "User Management — view/edit/deactivate", super_admin: true, admin: "read-only", operator: false },
   { feature: "Remove Users",                         super_admin: true, admin: false, operator: false },
   { feature: "Invite Users — create new accounts",   super_admin: true, admin: false, operator: false },
 ]
@@ -79,7 +79,6 @@ const ROLE_CONFIG: Record<UserRole, { label: string; icon: typeof Shield; color:
 export function UserManagementPanel() {
   const { appUser: currentUser } = useAppUser()
   const isSuperAdmin = currentUser?.role === "super_admin"
-  const isAdmin = currentUser?.role === "admin" || currentUser?.role === "super_admin"
 
   const [users, setUsers] = useState<AppUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -163,10 +162,13 @@ export function UserManagementPanel() {
 
   async function toggleActive(user: AppUser) {
     const supabase = createClient()
-    const { error } = await supabase
+    const { data, error: writeError } = await supabase
       .from("app_users")
       .update({ is_active: !user.is_active } as never)
       .eq("id", user.id)
+      .select("id")
+    // Row security rejects silently: no error, no rows
+    const error = writeError ?? (data?.length ? null : { message: "only a Super Admin can change users" })
 
     if (error) {
       toast.error(`Failed to update: ${error.message}`)
@@ -179,10 +181,13 @@ export function UserManagementPanel() {
 
   async function updateRole(user: AppUser, newRole: UserRole) {
     const supabase = createClient()
-    const { error } = await supabase
+    const { data, error: writeError } = await supabase
       .from("app_users")
       .update({ role: newRole } as never)
       .eq("id", user.id)
+      .select("id")
+    // Row security rejects silently: no error, no rows
+    const error = writeError ?? (data?.length ? null : { message: "only a Super Admin can change users" })
 
     if (error) {
       toast.error(`Failed to update role: ${error.message}`)
@@ -253,7 +258,7 @@ export function UserManagementPanel() {
                         <Select
                           value={user.role}
                           onValueChange={(val) => updateRole(user, val as UserRole)}
-                          disabled={!isAdmin}
+                          disabled={!isSuperAdmin}
                         >
                           <SelectTrigger className="w-36">
                             <div className="flex items-center gap-1.5">
@@ -277,7 +282,7 @@ export function UserManagementPanel() {
                         <Switch
                           checked={user.is_active}
                           onCheckedChange={() => toggleActive(user)}
-                          disabled={!isAdmin}
+                          disabled={!isSuperAdmin}
                         />
                       </TableCell>
                       {isSuperAdmin && (

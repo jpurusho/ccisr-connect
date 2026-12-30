@@ -70,9 +70,10 @@ import {
   endOfWeek,
   format,
   addDays,
-  parse,
-} from "date-fns"
+  } from "date-fns"
 import { getOccurrences } from "@/lib/recurrence"
+import { weekStartFor, yearInWeek } from "@/lib/dashboard/week"
+import { deliverOrFail } from "@/lib/emails/deliver"
 import {
   DISPATCH_MATCHERS,
   buildEventTypeMappings,
@@ -301,7 +302,7 @@ export default function DashboardPage() {
 
   // ---- Signup auto-fill tracking (keyed by event_type.id) ----
   const [signupAutoFills, setSignupAutoFills] = useState<Record<string, AutoFillResult>>({})
-  const [signupLinks, setSignupLinks] = useState<Record<string, { formId: string; fieldMap: SignupFieldMap }>>({})
+  const [inactiveNotes, setInactiveNotes] = useState<Record<string, string>>({})
 
   // ---- Dispatches (keyed by event_type.id) ----
   const [dispatches, setDispatches] = useState<Record<string, DispatchRecord | null>>({})
@@ -549,7 +550,6 @@ export default function DashboardPage() {
         templateDefaultsRes,
         eventTypesRes,
         composedInstancesRes,
-        recentInstancesRes,
       ] = await Promise.all([
         // Stats
         supabase
@@ -684,17 +684,6 @@ export default function DashboardPage() {
           .not("template_type", "like", "email:%")
           .or(`week_start.eq.${wkSunISO},and(is_recurring.eq.true,week_start.lte.${wkSunISO})`)
           .returns<{ id: string; event_type_id: string | null; template_type: string; form_data: Record<string, unknown>; subject: string; subject_prefix: string | null; mailing_list_id: string | null; smtp_config_id: string | null; additional_recipients: string | null; week_start: string | null; is_recurring: boolean; recur_until: string | null; updated_at: string }[]>(),
-
-        // Most recent instances (for subject/prefix persistence when no current-week instance)
-        supabase
-          .from("composed_instances")
-          .select("event_type_id, template_type, subject, subject_prefix")
-          .eq("is_active", true)
-          .not("template_type", "like", "email:%")
-          .order("updated_at", { ascending: false })
-          .limit(20)
-          .returns<{ event_type_id: string | null; template_type: string; subject: string; subject_prefix: string | null }[]>(),
-
       ])
 
       // Check errors
@@ -921,14 +910,10 @@ export default function DashboardPage() {
           weekLabel: wl,
           birthdays: bdayEntries,
           ...bdCommon,
-          message: inactiveBdays.length > 0
-            ? `Note: Inactive members with birthdays this week: ${inactiveBdays.join(", ")}`
-            : bdCommon.message,
         })
       }
 
       // ---- Process anniversaries (skip inactive families) ----
-      const currentYear = today.getFullYear()
       const annis = (weekAnniversariesRes.data ?? [])
         .filter((a) =>
           weekSet.has(`${a.anniversary_month}-${a.anniversary_day}`)
@@ -951,7 +936,7 @@ export default function DashboardPage() {
         wifeName: a.wife?.full_name?.split(" ")[0] ?? "?",
         date: `${a.anniversary_month}/${a.anniversary_day}`,
         years: a.anniversary_year
-          ? currentYear - a.anniversary_year
+          ? yearInWeek(wkSun, a.anniversary_month, a.anniversary_day) - a.anniversary_year
           : undefined,
       }))
       setDbAnniEntries(anniEntries)
@@ -970,11 +955,18 @@ export default function DashboardPage() {
           weekLabel: wl,
           anniversaries: anniEntries,
           ...anCommon,
-          message: inactiveAnnis.length > 0
-            ? `Note: ${inactiveAnnis.length} inactive family anniversar${inactiveAnnis.length > 1 ? "ies" : "y"} not shown`
-            : anCommon.message,
         })
       }
+
+      // Who was left out, shown on the card only (never in the email)
+      setInactiveNotes({
+        ...(inactiveBdays.length > 0
+          ? { birthday: `Not included (inactive): ${inactiveBdays.join(", ")}` }
+          : {}),
+        ...(inactiveAnnis.length > 0
+          ? { anniversary: `${inactiveAnnis.length} inactive family anniversar${inactiveAnnis.length > 1 ? "ies" : "y"} not shown` }
+          : {}),
+      })
 
       // ---- Recurrence-based event processing ----
       // Build event type name map for matching events to comm types
@@ -1078,7 +1070,7 @@ export default function DashboardPage() {
       let bsHostData = { hostName: bsDef.hostNames ?? "TBD", address: bsDef.address ?? "TBD", city: bsDef.city ?? "", phone: bsDef.phone ?? "" }
 
       // Try signup auto-fill first (most specific — user signed up for this month)
-      const bsSignup = etSignupLinks["bible_study"]
+      const bsSignup = bsEvent ? etSignupLinks[bsEvent.event_type_id] : undefined
       let bsAutoFill: AutoFillResult | null = null
       if (bsSignup && bsDate) {
         bsAutoFill = await resolveSignupAutoFill(bsSignup.formId, bsSignup.fieldMap, bsDate)
@@ -1107,8 +1099,8 @@ export default function DashboardPage() {
         if (contactMatch) bsHostData.phone = contactMatch[1].trim()
       }
 
-      if (bsAutoFill?.source === "signup") {
-        autoFills["bible_study"] = bsAutoFill
+      if (bsEvent && bsAutoFill?.source === "signup" && !bsInstance?.host_family_id) {
+        autoFills[bsEvent.event_type_id] = bsAutoFill
       }
 
       // NOW load draft if it exists (for style/content, not host data)
@@ -1175,6 +1167,7 @@ export default function DashboardPage() {
       const wsCancelled = wsInstance?.status === "cancelled"
       const wsDate = wsCancelled ? null : wsRawDate
 
+      const wsTimeStr = wsInstance?.instance_time ? formatTime(wsInstance.instance_time) : null
       const wsDateStr = wsDate ? format(wsDate, "EEEE, MMMM do") : "No study this week"
 
       // Break detection for Women's Study
@@ -1201,11 +1194,11 @@ export default function DashboardPage() {
           title: (fd.title as string) ?? wsDef.title ?? "Women's Bible Study",
           topic: (fd.topic as string) ?? wsDef.topic ?? "Building a Relationship with God",
           date: wsOnBreak ? wsBreakMessage : wsDateStr,
-          time: (fd.time as string) ?? wsDef.time ?? "7:00 PM",
+          time: wsTimeStr ?? (fd.time as string) ?? wsDef.time ?? "7:00 PM",
           zoomLink: (fd.zoomLink as string) ?? wsDef.zoomLink ?? "",
           zoomMeetingId: (fd.zoomMeetingId as string) ?? wsDef.zoomMeetingId ?? "",
           zoomPasscode: (fd.zoomPasscode as string) ?? wsDef.zoomPasscode ?? "",
-          location: (fd.location as string) ?? wsDef.location ?? "",
+          location: wsInstance?.location_override || ((fd.location as string) ?? wsDef.location ?? ""),
           ...wsCommon,
         })
       } else {
@@ -1213,11 +1206,11 @@ export default function DashboardPage() {
           title: wsDef.title ?? "Women's Bible Study",
           topic: wsDef.topic ?? "Building a Relationship with God",
           date: wsOnBreak ? wsBreakMessage : (wsDate ? format(wsDate, "EEEE, MMMM do") : "No study this week"),
-          time: wsDef.time ?? "7:00 PM",
+          time: wsTimeStr ?? wsDef.time ?? "7:00 PM",
           zoomLink: wsDef.zoomLink ?? "",
           zoomMeetingId: wsDef.zoomMeetingId ?? "",
           zoomPasscode: wsDef.zoomPasscode ?? "",
-          location: wsDef.location ?? "",
+          location: wsInstance?.location_override || (wsDef.location ?? ""),
           ...wsCommon,
         })
       }
@@ -1264,7 +1257,7 @@ export default function DashboardPage() {
       let pmHostData = { hostName: pmDef.hostNames ?? "TBD", address: pmDef.address ?? "TBD", city: pmDef.city ?? "", phone: pmDef.phone ?? "" }
 
       // Try signup auto-fill first
-      const pmSignup = etSignupLinks["prayer_meeting"]
+      const pmSignup = pmEvent ? etSignupLinks[pmEvent.event_type_id] : undefined
       if (pmSignup && pmDate) {
         const pmAutoFill = await resolveSignupAutoFill(pmSignup.formId, pmSignup.fieldMap, pmDate)
         if (pmAutoFill.source === "signup") {
@@ -1274,7 +1267,7 @@ export default function DashboardPage() {
             city: pmAutoFill.city ?? "",
             phone: pmAutoFill.phone ?? "",
           }
-          autoFills["prayer_meeting"] = pmAutoFill
+          if (!pmInstance?.host_family_id) autoFills[pmEvent!.event_type_id] = pmAutoFill
         }
       }
 
@@ -1294,10 +1287,10 @@ export default function DashboardPage() {
         setPrayerMeetingForm({
           date: pmOnBreak ? pmBreakMessage : (pmDateStr ?? (pmEvent ? "Not scheduled this week" : (fd.date as string) ?? "")),
           time: pmTimeStr ?? ((fd.time as string) ?? pmDef.time ?? "6:00 PM"),
-          hostNames: (fd.hostNames as string) ?? (pmOnBreak ? "" : pmHostData.hostName),
-          address: (fd.address as string) ?? (pmOnBreak ? "" : pmHostData.address),
-          city: (fd.city as string) ?? (pmOnBreak ? "" : pmHostData.city),
-          phone: (fd.phone as string) ?? (pmOnBreak ? "" : pmHostData.phone),
+          hostNames: pmOnBreak ? "" : pmHostData.hostName,
+          address: pmOnBreak ? "" : pmHostData.address,
+          city: pmOnBreak ? "" : pmHostData.city,
+          phone: pmOnBreak ? "" : pmHostData.phone,
           dinnerNote: (fd.dinnerNote as string) ?? pmDef.dinnerNote ?? "",
           signupLink: (fd.signupLink as string) ?? pmDef.signupLink ?? "",
           ...pmCommon,
@@ -1515,7 +1508,7 @@ export default function DashboardPage() {
 
       // Auto-fill helpers from signup form (if bulletin event type has a linked form)
       let autoFilledHelpers: BulletinFormData["helpers"] = []
-      const bulSignup = etSignupLinks["bulletin"]
+      const bulSignup = Object.entries(etSignupLinks).find(([etId]) => mappedEtIdToTemplateType[etId] === "bulletin")?.[1]
       if (bulSignup && wkSun) {
         const bulAutoFill = await resolveSignupAutoFill(bulSignup.formId, bulSignup.fieldMap, wkSun)
         if (bulAutoFill.source === "signup" && bulAutoFill.helpers && bulAutoFill.helpers.length > 0) {
@@ -1726,37 +1719,12 @@ export default function DashboardPage() {
         }
       }
 
-      // Pre-fill subject overrides and prefixes from composed instances (keyed by event_type.id)
-      const resolvedSubjects: Record<string, string> = {}
+      // Prefixes saved with this week's drafts (keyed by event_type.id). Nothing
+      // carries over from earlier weeks: "Final Notice" must not stick.
       const resolvedPrefixes: Record<string, string> = {}
       for (const tmpl of visibleTemplates) {
         const ci = composedMap[tmpl.eventTypeId]
-        if (ci?.subject) resolvedSubjects[tmpl.eventTypeId] = ci.subject
         if (ci?.subject_prefix) resolvedPrefixes[tmpl.eventTypeId] = ci.subject_prefix
-      }
-
-      // Fallback: use most recent instance's subject if no current-week instance exists
-      // This makes subject customizations persist across weeks
-      // BUT: Skip subject persistence for date-dependent templates (bible_study, prayer_meeting, bulletin)
-      // because the saved subject has the old date baked in
-      const recentInstances = recentInstancesRes.data ?? []
-      const skipSubjectPersistence = new Set(["bible_study", "prayer_meeting", "bulletin"])
-      for (const tmpl of visibleTemplates) {
-        const templateType = tmpl.templateType
-        const eventTypeId = tmpl.eventTypeId
-        if (!resolvedSubjects[eventTypeId] && !resolvedPrefixes[eventTypeId]) {
-          const recent = recentInstances.find(ri => ri.template_type === templateType || ri.event_type_id === eventTypeId)
-          if (recent) {
-            // Only persist subject for non-date-dependent templates
-            if (recent.subject && !skipSubjectPersistence.has(templateType)) {
-              resolvedSubjects[eventTypeId] = recent.subject
-            }
-            // Always persist prefix (it doesn't contain dates)
-            if (recent.subject_prefix) {
-              resolvedPrefixes[eventTypeId] = recent.subject_prefix
-            }
-          }
-        }
       }
 
       // ---- Match dispatches to communication types (keyed by event_type.id) ----
@@ -1847,11 +1815,10 @@ export default function DashboardPage() {
       }
 
       setCommOptions(prefilledOptions)
-      setSubjectOverrides({ ...resolvedSubjects, ...instanceSubjectOverrides })
-      setSubjectPrefixes((prev) => ({ ...prev, ...resolvedPrefixes, ...instancePrefixOverrides }))
+      setSubjectOverrides(instanceSubjectOverrides)
+      setSubjectPrefixes({ ...resolvedPrefixes, ...instancePrefixOverrides })
 
       setSignupAutoFills(autoFills as Record<string, AutoFillResult>)
-      setSignupLinks(etSignupLinks)
 
     } catch (err) {
       console.error("Dashboard fetch error:", err)
@@ -1941,7 +1908,7 @@ export default function DashboardPage() {
     const result = buildBibleStudyCard(cardData, buildStyleContext(templateStyles.bible_study))
     console.log("🎨 Built card, first 200 chars:", result.substring(0, 200))
     return result
-  }, [bibleStudyForm, weekLabel, templateStyles, loading])
+  }, [bibleStudyForm, weekLabel, templateStyles, loading, subjectOverrides, savedSubjectTemplates, loadedTemplates])
 
   const womensStudyPreview = useMemo(() => {
     const vars = makeEventVars(weekLabel, womensStudyForm.date, womensStudyForm.time, womensStudyForm.topic || "")
@@ -1959,7 +1926,7 @@ export default function DashboardPage() {
       location: womensStudyForm.location || undefined,
       ...interpCommon(womensStudyForm, vars),
     }, buildStyleContext(templateStyles.womens_study))
-  }, [womensStudyForm, weekLabel, templateStyles])
+  }, [womensStudyForm, weekLabel, templateStyles, subjectOverrides, savedSubjectTemplates, loadedTemplates])
 
   const prayerMeetingPreview = useMemo(() => {
     return buildPrayerMeetingCard({
@@ -2029,24 +1996,15 @@ export default function DashboardPage() {
   }
 
   /**
-   * Get the subject for a communication type
-   *
-   * @param forceFresh - When true, generates a fresh subject (for reminders/resends)
-   *                     When false, returns the old sent subject (for audit/history)
-   *
-   * Calling patterns:
-   * - Card display (sent emails): forceFresh=true to show what WILL be sent
-   * - Send reminder: forceFresh=true to generate fresh subject
-   * - Draft emails: forceFresh=false (default)
+   * The subject that will be sent now: the Calendar's subject for this date if
+   * there is one, otherwise the template's, filled with this week's values.
    */
-  function getSubject(templateType: string, forceFresh = false): string {
-    // Subject override takes precedence (user is actively editing)
-    if (subjectOverrides[templateType]) return subjectOverrides[templateType]!
-
-    // If dispatched (sent/sending), show the exact subject that was sent
-    // UNLESS forceFresh is true (for reminders, we want a fresh subject)
-    const d = dispatches[templateType]
-    if (!forceFresh && d && (d.status === "sent" || d.status === "sending")) return d.subject
+  function getSubject(
+    templateType: string,
+    eventTypeId = BUILTIN_TEMPLATES.find((t) => t.templateType === templateType)?.eventTypeId
+  ): string {
+    const override = eventTypeId ? subjectOverrides[eventTypeId] : undefined
+    if (override) return override
 
     // savedSubjectTemplates is keyed by comm_type, not event type name
     const savedTmpl = savedSubjectTemplates[templateType]
@@ -2065,34 +2023,7 @@ export default function DashboardPage() {
   }
 
 
-  // ---- Get preview for type ----
-  // If dispatched/queued, show the exact HTML that was sent/queued.
-  // Otherwise show the live-computed preview for editing.
-  function getPreview(templateType: string): string | null {
-    // Always show live preview from current form state — dispatch HTML is only for "View Sent Email"
-    const d = dispatches[templateType]
-    if (d?.body_html && (d.status === "pending" || d.status === "previewed" || d.status === "approved" || d.status === "sending")) {
-      // Only use dispatch HTML for queued/pending items (not yet sent, form isn't editable)
-      console.log("🟠 getPreview using DISPATCH HTML for", templateType, "status:", d.status)
-      return d.body_html
-    }
-    let result: string | null = null
-    switch (templateType) {
-      case "birthday":       result = birthdayPreview; break
-      case "anniversary":    result = anniversaryPreview; break
-      case "bible_study":    result = bibleStudyPreview; break
-      case "mountain_house_bible_study": result = bibleStudyPreview; break
-      case "womens_study":   result = womensStudyPreview; break
-      case "prayer_meeting": result = prayerMeetingPreview; break
-      case "bulletin":       result = bulletinPreview; break
-      case "shoebox_ministry": result = shoeboxMinistryPreview; break
-      default:               result = null
-    }
-    console.log("🟢 getPreview returning LIVE preview for", templateType, "first 200:", result?.substring(0, 200))
-    return result
-  }
-
-  // Get the live-computed preview (ignoring dispatch state) — used when creating new dispatches
+  // Preview built from the current form ("View Sent Email" shows what actually went out)
   function getLivePreview(templateType: string): string | null {
     switch (templateType) {
       case "birthday":       return birthdayPreview
@@ -2121,27 +2052,6 @@ export default function DashboardPage() {
     }
   }
 
-  const EVENT_BASED_TYPES: string[] = ["bible_study", "womens_study", "prayer_meeting"]
-
-  function getWeekStartForSave(templateType: string): string {
-    if (EVENT_BASED_TYPES.includes(templateType)) {
-      const formData = getFormData(templateType)
-      const dateStr = formData.date as string | undefined
-      if (dateStr && !dateStr.toLowerCase().includes("no ") && !dateStr.toLowerCase().includes("not ")) {
-        try {
-          const baseDate = addDays(new Date(), weekOffset * 7)
-          const currentYear = baseDate.getFullYear()
-          const parsed = parse(`${dateStr} ${currentYear}`, "EEEE, MMMM do yyyy", baseDate)
-          if (!isNaN(parsed.getTime())) {
-            return format(startOfWeek(parsed, { weekStartsOn: 0 }), "yyyy-MM-dd")
-          }
-        } catch { /* fall through */ }
-      }
-    }
-    const base = addDays(new Date(), weekOffset * 7)
-    return format(startOfWeek(base, { weekStartsOn: 0 }), "yyyy-MM-dd")
-  }
-
   function snapshotForm(templateType: string) {
     setSavedSnapshots((prev) => ({ ...prev, [templateType]: structuredClone(getFormData(templateType)) }))
   }
@@ -2164,6 +2074,7 @@ export default function DashboardPage() {
       case "womens_study": setWomensStudyForm(r as typeof womensStudyForm); break
       case "prayer_meeting": setPrayerMeetingForm(r as typeof prayerMeetingForm); break
       case "bulletin": setBulletinForm(r as typeof bulletinForm); break
+      case "shoebox_ministry": setShoeboxMinistryForm(r as typeof shoeboxMinistryForm); break
     }
   }
 
@@ -2179,7 +2090,7 @@ export default function DashboardPage() {
       const eventTypeId = tmpl?.eventTypeId || null
       const templateType = tmpl?.templateType || eventTypeIdOrTemplateType
 
-      const weekStart = getWeekStartForSave(templateType)
+      const weekStart = weekStartFor(weekOffset)
       const templateName = BUILTIN_LABEL[templateType] || eventTypeIdOrTemplateType
       const baseSubject = getSubject(templateType)
 
@@ -2274,72 +2185,21 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleRefreshFromTemplate(templateType: string) {
-    // Check if we have signup auto-fill data FIRST
-    const autoFill = signupAutoFills[templateType]
-    const signupLink = signupLinks[templateType]
-
-    // If there's signup data, use it
-    if (autoFill && autoFill.source === "signup") {
-      switch (templateType) {
-        case "bible_study":
-          setBibleStudyForm((prev) => ({
-            ...prev,
-            hostNames: autoFill.hostName || prev.hostNames,
-            address: autoFill.address || prev.address,
-            city: autoFill.city || prev.city,
-            phone: autoFill.phone || prev.phone,
-          }))
-          toast.success("Refreshed from signup sheet")
-          return
-        case "prayer_meeting":
-          setPrayerMeetingForm((prev) => ({
-            ...prev,
-            hostNames: autoFill.hostName || prev.hostNames,
-            address: autoFill.address || prev.address,
-            city: autoFill.city || prev.city,
-            phone: autoFill.phone || prev.phone,
-          }))
-          toast.success("Refreshed from signup sheet")
-          return
-      }
-    }
-
-    // If no signup data but have signup link, try to fetch it now
-    if (signupLink && (templateType === "bible_study" || templateType === "prayer_meeting")) {
-      const currentDate = templateType === "bible_study" ? bibleStudyForm.date : prayerMeetingForm.date
-      if (currentDate && !currentDate.toLowerCase().includes("no ")) {
-        try {
-          const freshAutoFill = await resolveSignupAutoFill(signupLink.formId, signupLink.fieldMap, new Date(currentDate))
-          if (freshAutoFill.source === "signup") {
-            switch (templateType) {
-              case "bible_study":
-                setBibleStudyForm((prev) => ({
-                  ...prev,
-                  hostNames: freshAutoFill.hostName || prev.hostNames,
-                  address: freshAutoFill.address || prev.address,
-                  city: freshAutoFill.city || prev.city,
-                  phone: freshAutoFill.phone || prev.phone,
-                }))
-                break
-              case "prayer_meeting":
-                setPrayerMeetingForm((prev) => ({
-                  ...prev,
-                  hostNames: freshAutoFill.hostName || prev.hostNames,
-                  address: freshAutoFill.address || prev.address,
-                  city: freshAutoFill.city || prev.city,
-                  phone: freshAutoFill.phone || prev.phone,
-                }))
-                break
-            }
-            toast.success("Refreshed from signup sheet")
-            return
-          }
-        } catch (err) {
-          console.error("Failed to fetch signup data:", err)
-          // Fall through to template defaults
-        }
-      }
+  async function handleRefreshFromTemplate(templateType: string, eventTypeId: string) {
+    // A signup host (only recorded when the Calendar has no host for the date) comes first
+    const autoFill = signupAutoFills[eventTypeId]
+    if (autoFill?.source === "signup" && (templateType === "bible_study" || templateType === "prayer_meeting")) {
+      const hosts = <T extends { hostNames?: string; address?: string; city?: string; phone?: string }>(prev: T): T => ({
+        ...prev,
+        hostNames: autoFill.hostName || prev.hostNames,
+        address: autoFill.address || prev.address,
+        city: autoFill.city || prev.city,
+        phone: autoFill.phone || prev.phone,
+      })
+      if (templateType === "bible_study") setBibleStudyForm(hosts)
+      else setPrayerMeetingForm(hosts)
+      toast.success("Refreshed from signup sheet")
+      return
     }
 
     // Fall back to template defaults
@@ -2354,7 +2214,7 @@ export default function DashboardPage() {
       case "anniversary": setAnniversaryForm((prev) => ({ ...prev, ...common })); break
       case "bible_study": {
         // Don't overwrite date (from calendar) or time (from calendar instance)
-        const { date: _date, time: _time, ...templateFields } = tmplData as unknown as BibleStudyFormData
+        const { date: _date, time: _time, hostNames: _h, address: _a, city: _c, phone: _p, ...templateFields } = tmplData as unknown as BibleStudyFormData
         setBibleStudyForm((prev) => ({ ...prev, ...templateFields }))
         break
       }
@@ -2366,7 +2226,7 @@ export default function DashboardPage() {
       }
       case "prayer_meeting": {
         // Don't overwrite date (from calendar) or time (from calendar instance)
-        const { date: _date, time: _time, ...templateFields } = tmplData as unknown as PrayerMeetingFormData
+        const { date: _date, time: _time, hostNames: _h, address: _a, city: _c, phone: _p, ...templateFields } = tmplData as unknown as PrayerMeetingFormData
         setPrayerMeetingForm((prev) => ({ ...prev, ...templateFields }))
         break
       }
@@ -2376,8 +2236,7 @@ export default function DashboardPage() {
   }
 
   // ---- Queue / Send ----
-  const handleSendNow = useCallback(
-    async (eventTypeIdOrTemplateType: string) => {
+  const handleSendNow = async (eventTypeIdOrTemplateType: string) => {
       // Resolve event_type_id and template_type from the key
       const tmpl = BUILTIN_TEMPLATES.find(t => t.eventTypeId === eventTypeIdOrTemplateType)
       const eventTypeId = tmpl?.eventTypeId || eventTypeIdOrTemplateType
@@ -2394,7 +2253,7 @@ export default function DashboardPage() {
       const isReminder = currentStatus === "sent" || currentStatus === "scheduled"
 
       // Get base subject - for reminders, generate fresh (skip old sent subject)
-      const baseSubject = getSubject(templateType, isReminder)
+      const baseSubject = getSubject(templateType, eventTypeId)
 
       // Apply ONLY user's explicit prefix (if they set one)
       // Prefix is layered at runtime, never stored in DB
@@ -2419,7 +2278,7 @@ export default function DashboardPage() {
           data: { user },
         } = await supabase.auth.getUser()
 
-        const dispatchWeekStart = getWeekStartForSave(templateType)
+        const dispatchWeekStart = weekStartFor(weekOffset)
 
         // Auto-save draft before dispatching so form data persists
         // IMPORTANT: Store ONLY base subject (no prefix) to avoid accumulation
@@ -2468,10 +2327,7 @@ export default function DashboardPage() {
       } finally {
         setSendingType(null)
       }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [commOptions, instanceIds, mailingLists]
-  )
+  }
 
   async function handleQueue(eventTypeIdOrTemplateType: string) {
     // Resolve event_type_id and template_type from the key
@@ -2498,7 +2354,7 @@ export default function DashboardPage() {
     try {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
-      const dispatchWeekStart = getWeekStartForSave(templateType)
+      const dispatchWeekStart = weekStartFor(weekOffset)
 
       // Auto-save draft
       const templateName = BUILTIN_LABEL[templateType] || eventTypeIdOrTemplateType
@@ -2558,7 +2414,7 @@ export default function DashboardPage() {
     }
   }
 
-  const executeSend = useCallback(async () => {
+  const executeSend = async () => {
     if (!sendConfirm.eventTypeId) return
     const eventTypeIdOrTemplateType = sendConfirm.eventTypeId
 
@@ -2577,7 +2433,7 @@ export default function DashboardPage() {
       const { data: { user } } = await supabase.auth.getUser()
       const opts = commOptions[eventTypeIdOrTemplateType]
       const html = getLivePreview(templateType)
-      const dispatchWeekStart = getWeekStartForSave(templateType)
+      const dispatchWeekStart = weekStartFor(weekOffset)
 
       const { data: inserted, error } = await supabase
           .from("dispatch_queue")
@@ -2586,7 +2442,7 @@ export default function DashboardPage() {
             subject,
             body_html: html,
             scheduled_at: new Date().toISOString(),
-            status: "sending",
+            status: "pending",
             template_type: templateType,
             week_start: dispatchWeekStart,
             mailing_list_id: opts.mailingListId || null,
@@ -2601,16 +2457,20 @@ export default function DashboardPage() {
           toast.error(`Failed: ${error.message}`)
         } else {
           // Immediately send via API
-          const sendRes = await fetchWithCsrf("/api/dispatch/send", {
-            method: "POST",
-            body: JSON.stringify({ dispatchId: inserted?.id }),
+          const result = await deliverOrFail(supabase, inserted!.id, async (dispatchId) => {
+            const res = await fetchWithCsrf("/api/dispatch/send", {
+              method: "POST",
+              body: JSON.stringify({ dispatchId }),
+            })
+            if (res.ok) return { ok: true }
+            const err = await res.json().catch(() => ({}))
+            return { ok: false, error: err.error }
           })
 
-          if (sendRes.ok) {
+          if (result.ok) {
             toast.success(isReminder ? `Reminder sent!` : `"${subject}" sent to ${sendConfirm.recipientCount} recipients!`)
           } else {
-            const err = await sendRes.json().catch(() => ({ error: "Send failed" }))
-            toast.error(`Queued but send failed: ${err.error}. Check Dispatch Queue in Settings.`)
+            toast.error(`Send failed: ${result.error}. You can retry it from Dispatch.`)
           }
           setDispatches((prev) => ({
             ...prev,
@@ -2618,7 +2478,7 @@ export default function DashboardPage() {
               id: inserted?.id ?? "local",
               subject,
               body_html: html,
-              status: "pending",
+              status: result.ok ? "sent" : "failed",
               scheduled_at: new Date().toISOString(),
               sent_at: null,
               created_at: new Date().toISOString(),
@@ -2647,26 +2507,7 @@ export default function DashboardPage() {
       } finally {
         setSendingType(null)
       }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      sendConfirm,
-      commOptions,
-      weekLabel,
-      birthdayPreview,
-      anniversaryPreview,
-      bibleStudyPreview,
-      womensStudyPreview,
-      prayerMeetingPreview,
-      bulletinPreview,
-      birthdayForm,
-      anniversaryForm,
-      bibleStudyForm,
-      womensStudyForm,
-      prayerMeetingForm,
-      bulletinForm,
-    ]
-  )
+  }
 
   async function handleTestSend(eventTypeIdOrTemplateType: string) {
     // Resolve event_type_id and template_type from the key
@@ -2782,7 +2623,7 @@ export default function DashboardPage() {
         data: { user },
       } = await supabase.auth.getUser()
 
-      const schedWeekStart = getWeekStartForSave(templateType)
+      const schedWeekStart = weekStartFor(weekOffset)
 
       const { data: inserted, error } = await supabase
         .from("dispatch_queue")
@@ -3423,6 +3264,7 @@ export default function DashboardPage() {
             } else if (status === "scheduled") {
               summaries.push("⏳ Queued for dispatch")
             }
+            if (inactiveNotes[templateType]) summaries.push(inactiveNotes[templateType])
             if (hasDraft) {
               const modTs = instanceUpdatedAt[eventTypeId]
               const modLabel = modTs ? formatRelativeTime(modTs) : null
@@ -3437,16 +3279,10 @@ export default function DashboardPage() {
                 icon={etIdToIcons[eventTypeId] ? getIconComponent(etIdToIcons[eventTypeId]) : tmpl.icon}
                 status={getStatus(eventTypeId)}
                 summaryLines={summaries}
-                subject={(() => {
-                  const status = getStatus(eventTypeId)
-                  // For sent/scheduled emails, show the fresh subject (what will be used for reminder)
-                  // This ensures the card displays what WILL be sent, not what WAS sent
-                  const isReminderContext = status === "sent" || status === "scheduled"
-                  return getSubject(templateType, isReminderContext)
-                })()}
+                subject={getSubject(templateType, eventTypeId)}
                 subjectPrefix={subjectPrefixes[eventTypeId] || ""}
                 scheduledAt={getScheduledAt(eventTypeId)}
-                previewHtml={getPreview(templateType)}
+                previewHtml={getLivePreview(templateType)}
                 resourceLinks={links[templateType]}
                 onQueue={() => handleQueue(eventTypeId)}
                 onSendNow={() => handleSendNow(eventTypeId)}
@@ -3454,7 +3290,7 @@ export default function DashboardPage() {
                 onSave={() => handleSaveInstance(eventTypeId)}
                 onDelete={() => handleDeleteInstance(eventTypeId)}
                 onCancel={() => handleCancelEdit(templateType)}
-                onRefresh={() => handleRefreshFromTemplate(templateType)}
+                onRefresh={() => handleRefreshFromTemplate(templateType, eventTypeId)}
                 saving={savingInstance === eventTypeId}
                 hasInstance={!!instanceIds[eventTypeId]}
                 mailingLists={mailingLists}

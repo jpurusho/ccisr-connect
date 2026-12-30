@@ -185,65 +185,75 @@ export function FamilyMergeDialog({ open, onOpenChange, onSuccess }: FamilyMerge
     const primary = group.families.find((f) => f.id === primaryId)!
 
     try {
+      const run = async (query: PromiseLike<{ error: { message: string } | null }>) => {
+        const { error } = await query
+        if (error) throw new Error(error.message)
+      }
+
       for (const sec of secondaryFamilies) {
         // Move members to primary family
         if (sec.members.length > 0) {
-          await supabase
+          await run(supabase
             .from("members")
             .update({ family_id: primaryId } as never)
-            .eq("family_id", sec.id)
+            .eq("family_id", sec.id))
         }
 
         // Move address: reassign to primary (keep or mark non-current)
         if (sec.address) {
-          await supabase
+          await run(supabase
             .from("addresses")
             .update({
               family_id: primaryId,
               is_current: !primary.address,
             } as never)
-            .eq("id", sec.address.id)
+            .eq("id", sec.address.id))
           if (!primary.address) primary.address = sec.address
         }
 
         // Move anniversary: reassign to primary family
         if (sec.anniversary) {
           if (!primary.anniversary) {
-            await supabase
+            await run(supabase
               .from("wedding_anniversaries")
               .update({ family_id: primaryId } as never)
-              .eq("id", sec.anniversary.id)
+              .eq("id", sec.anniversary.id))
             primary.anniversary = sec.anniversary
           } else {
-            await supabase
+            await run(supabase
               .from("wedding_anniversaries")
               .delete()
-              .eq("id", sec.anniversary.id)
+              .eq("id", sec.anniversary.id))
           }
         }
 
         // Move home_phone if primary doesn't have one
         if (sec.home_phone && !primary.home_phone) {
-          await supabase
+          await run(supabase
             .from("families")
             .update({ home_phone: sec.home_phone } as never)
-            .eq("id", primaryId)
+            .eq("id", primaryId))
         }
 
         // Move any remaining addresses before deleting
-        await supabase
+        await run(supabase
           .from("addresses")
           .update({ family_id: primaryId, is_current: false } as never)
-          .eq("family_id", sec.id)
+          .eq("family_id", sec.id))
 
         // Move any remaining anniversaries before deleting
-        await supabase
+        await run(supabase
           .from("wedding_anniversaries")
           .delete()
-          .eq("family_id", sec.id)
+          .eq("family_id", sec.id))
+
+        // Hosting assignments would be nulled by the delete, so move them first
+        for (const table of ["events", "event_instances", "event_locations", "event_instance_locations"]) {
+          await run(supabase.from(table as "events").update({ host_family_id: primaryId } as never).eq("host_family_id", sec.id))
+        }
 
         // Delete the empty secondary family
-        await supabase.from("families").delete().eq("id", sec.id)
+        await run(supabase.from("families").delete().eq("id", sec.id))
 
         logAudit("family_merged", "families", primaryId, {
           merged_from: sec.id,
@@ -255,8 +265,8 @@ export function FamilyMergeDialog({ open, onOpenChange, onSuccess }: FamilyMerge
       toast.success(`Merged ${secondaryFamilies.length + 1} "${group.name}" records into one`)
       setGroups((prev) => prev.filter((g) => g.name !== group.name))
       onSuccess?.()
-    } catch {
-      toast.error("Merge failed — check the console for details")
+    } catch (err) {
+      toast.error(`Merge stopped: ${err instanceof Error ? err.message : "unknown error"}. Nothing was deleted after the failure.`)
     } finally {
       setMerging(null)
     }

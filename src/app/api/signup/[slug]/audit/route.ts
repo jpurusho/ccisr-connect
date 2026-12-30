@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { redactAuditChanges } from "@/lib/signup/redact"
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await params
-  const supabase = await createClient()
+  const session = await createClient()
+  // Anonymous visitors have no row access, so read with the admin client and check the flag ourselves
+  const supabase = createAdminClient()
 
   // Fetch the form to get its ID and audit visibility setting
   const { data: formData } = await supabase
     .from("signup_forms")
-    .select("id, title, show_audit_logs_public")
+    .select("id, title, fields, show_audit_logs_public")
     .eq("slug", slug)
     .single()
 
@@ -20,10 +24,10 @@ export async function GET(
   }
 
   // Type assertion for the new column (TypeScript doesn't know about it yet)
-  const form = formData as unknown as { id: string; title: string; show_audit_logs_public?: boolean }
+  const form = formData as unknown as { id: string; title: string; fields?: { id: string; type: string }[]; show_audit_logs_public?: boolean }
 
   // Check if user is authenticated
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await session.auth.getUser()
   const isAuthenticated = !!user
 
   // If audit logs are not public and user is not authenticated, return empty
@@ -41,9 +45,10 @@ export async function GET(
     .limit(100)
 
   // Filter by formId in the changes JSONB field
-  const relevantLogs = (auditLogs || []).filter(
-    (log) => log.changes && (log.changes as { formId?: string }).formId === form.id
-  )
+  const phoneFieldIds = (form.fields ?? []).filter((f) => f.type === "phone").map((f) => f.id)
+  const relevantLogs = ((auditLogs || []) as { changes: Record<string, unknown> | null }[])
+    .filter((log) => log.changes?.formId === form.id)
+    .map((log) => ({ ...log, changes: redactAuditChanges(log.changes!, phoneFieldIds, isAuthenticated) }))
 
   return NextResponse.json({ logs: relevantLogs })
 }

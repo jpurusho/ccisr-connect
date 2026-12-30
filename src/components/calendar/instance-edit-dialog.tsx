@@ -1,5 +1,6 @@
 "use client"
 
+import { writeError } from "@/lib/calendar-utils"
 import { useEffect, useState, useCallback } from "react"
 import { format } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
@@ -64,6 +65,9 @@ export function InstanceEditDialog({
 
   const [families, setFamilies] = useState<FamilyOption[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  // Event defaults, shown but not saved: saving them would override signups and later changes
+  const [defaults, setDefaults] = useState<{ time: string; endTime: string; hostId: string }>({ time: "", endTime: "", hostId: "" })
   const [saving, setSaving] = useState(false)
 
   const resetForm = useCallback(() => {
@@ -76,6 +80,8 @@ export function InstanceEditDialog({
     setInstanceSubjectPrefix("")
     setStatus("confirmed")
     setLoading(true)
+    setLoadFailed(false)
+    setDefaults({ time: "", endTime: "", hostId: "" })
   }, [])
 
   useEffect(() => {
@@ -127,12 +133,17 @@ export function InstanceEditDialog({
           notes: string | null
           status: "draft" | "confirmed" | "cancelled"
         }
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("event_instances")
           .select("instance_time, instance_end_time, instance_subject, instance_subject_prefix, host_family_id, location_override, notes, status")
           .eq("id", instanceId)
           .returns<Row[]>()
           .single()
+
+        if (error || !data) {
+          setLoadFailed(true)
+          toast.error(`Could not load this date: ${error?.message ?? "not found"}`)
+        }
 
         if (data) {
           setHostFamilyId(data.host_family_id ?? "")
@@ -146,18 +157,23 @@ export function InstanceEditDialog({
         }
       } else {
         type EventRow = { default_time: string | null; default_end_time: string | null; host_family_id: string | null; host_until: string | null }
-        const { data: evt } = await supabase
+        const { data: evt, error } = await supabase
           .from("events")
           .select("default_time, default_end_time, host_family_id, host_until")
           .eq("id", eventId)
           .returns<EventRow[]>()
           .single()
 
-        if (evt) {
-          setInstanceTime(evt.default_time ?? "")
-          setInstanceEndTime(evt.default_end_time ?? "")
-          const expired = evt.host_until ? new Date(evt.host_until + "T23:59:59") < new Date() : false
-          if (!expired && evt.host_family_id) setHostFamilyId(evt.host_family_id)
+        if (error || !evt) {
+          setLoadFailed(true)
+          toast.error(`Could not load this event: ${error?.message ?? "not found"}`)
+        } else {
+          const expired = !!evt.host_until && evt.host_until < instanceDate
+          setDefaults({
+            time: evt.default_time ?? "",
+            endTime: evt.default_end_time ?? "",
+            hostId: expired ? "" : evt.host_family_id ?? "",
+          })
         }
         setStatus("confirmed")
       }
@@ -166,7 +182,7 @@ export function InstanceEditDialog({
     }
 
     loadData()
-  }, [open, instanceId, eventId, resetForm])
+  }, [open, instanceId, eventId, instanceDate, resetForm])
 
   async function handleSave() {
     setSaving(true)
@@ -187,12 +203,13 @@ export function InstanceEditDialog({
       let savedInstanceId = instanceId
 
       if (instanceId) {
-        const { error } = await supabase
+        const failed = writeError(await supabase
           .from("event_instances")
           .update(payload as never)
           .eq("id", instanceId)
+          .select("id"))
 
-        if (error) { toast.error(`Failed: ${error.message}`); return }
+        if (failed) { toast.error(`Failed: ${failed}`); return }
       } else {
         const { data, error } = await supabase
           .from("event_instances")
@@ -225,11 +242,12 @@ export function InstanceEditDialog({
       const supabase = createClient()
 
       if (instanceId) {
-        const { error } = await supabase
+        const failed = writeError(await supabase
           .from("event_instances")
           .update({ status: "cancelled" } as never)
           .eq("id", instanceId)
-        if (error) { toast.error(`Failed: ${error.message}`); return }
+          .select("id"))
+        if (failed) { toast.error(`Failed: ${failed}`); return }
       } else {
         const { error } = await supabase
           .from("event_instances")
@@ -278,7 +296,10 @@ export function InstanceEditDialog({
                     <SelectValue placeholder="None">
                       {(() => {
                         const selected = families.find((f) => f.id === hostFamilyId)
-                        if (!selected) return "None"
+                        if (!selected) {
+                          const fallback = families.find((f) => f.id === defaults.hostId)
+                          return fallback ? `Default (${fallback.family_name})` : "None"
+                        }
                         return selected.member_names
                           ? `${selected.member_names} (${selected.family_name})`
                           : selected.family_name
@@ -286,7 +307,7 @@ export function InstanceEditDialog({
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="none">{defaults.hostId ? "Use default" : "None"}</SelectItem>
                     {families.map((f) => (
                       <SelectItem key={f.id} value={f.id}>
                         {f.member_names
@@ -305,9 +326,11 @@ export function InstanceEditDialog({
                   value={instanceTime}
                   onChange={(e) => setInstanceTime(e.target.value)}
                 />
-                {instanceTime && (
+                {instanceTime ? (
                   <p className="text-[11px] text-muted-foreground">{formatTime(instanceTime)}</p>
-                )}
+                ) : defaults.time ? (
+                  <p className="text-[11px] text-muted-foreground">Leave blank to use {formatTime(defaults.time)}</p>
+                ) : null}
               </div>
             </div>
 
@@ -319,9 +342,11 @@ export function InstanceEditDialog({
                 value={instanceEndTime}
                 onChange={(e) => setInstanceEndTime(e.target.value)}
               />
-              {instanceEndTime && (
-                <p className="text-[11px] text-muted-foreground">{formatTime(instanceEndTime)}</p>
-              )}
+              {instanceEndTime ? (
+                  <p className="text-[11px] text-muted-foreground">{formatTime(instanceEndTime)}</p>
+                ) : defaults.endTime ? (
+                  <p className="text-[11px] text-muted-foreground">Leave blank to use {formatTime(defaults.endTime)}</p>
+                ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -389,14 +414,14 @@ export function InstanceEditDialog({
             variant="destructive"
             size="sm"
             onClick={handleCancel}
-            disabled={saving}
+            disabled={saving || loadFailed}
             className="sm:mr-auto"
           >
             <XCircle className="size-3.5" />
             Cancel Occurrence
           </Button>
           <SheetClose render={<Button variant="outline" size="sm" />}>Close</SheetClose>
-          <Button size="sm" onClick={handleSave} disabled={saving || loading}>
+          <Button size="sm" onClick={handleSave} disabled={saving || loadFailed || loading}>
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
             Save
           </Button>

@@ -1,5 +1,6 @@
 "use client"
 
+import { datesBetween, findDayByMonthDay, isStaleInstance, writeError } from "@/lib/calendar-utils"
 import { useEffect, useState, useCallback, useMemo } from "react"
 import {
   addDays,
@@ -17,7 +18,7 @@ import {
   getMonth,
 } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
-import { getOccurrences, formatTime, parseRecurrenceRule } from "@/lib/recurrence"
+import { getOccurrences, formatTime } from "@/lib/recurrence"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { WeekView } from "@/components/calendar/week-view"
@@ -290,11 +291,8 @@ export default function CalendarPage() {
       const event = eventsMap.get(instance.event_id)
       if (!event) continue
 
-      // Skip instances past the recurrence UNTIL date
-      if (event.recurrence_rule) {
-        const parsed = parseRecurrenceRule(event.recurrence_rule)
-        if (parsed.until && instance.instance_date > parsed.until) continue
-      }
+      // Skipped dates, dates past the series end, and leftovers of a moved one-time event
+      if (isStaleInstance(event, instance.instance_date, format(today, "yyyy-MM-dd"))) continue
 
       const eventType = typesMap.get(event.event_type_id)
       const colorScheme = eventType?.color_scheme as { primary?: string } | null
@@ -320,12 +318,12 @@ export default function CalendarPage() {
         continue
       }
 
-      const hostFam = instance.host_family_id
-        ? familiesMap.get(instance.host_family_id)
-        : null
-      const hostAddr = instance.host_family_id
-        ? addressMap.get(instance.host_family_id)
-        : null
+      // A saved date without its own host uses the event's default host
+      const { host_family_id: defaultHost, host_until: defaultUntil } = event as Event & { host_family_id?: string | null; host_until?: string | null }
+      const instanceHostId = instance.host_family_id
+        ?? (defaultHost && (!defaultUntil || defaultUntil >= instance.instance_date) ? defaultHost : null)
+      const hostFam = instanceHostId ? familiesMap.get(instanceHostId) : null
+      const hostAddr = instanceHostId ? addressMap.get(instanceHostId) : null
 
       const instBreakMsg = getBreakMessage(event.id, instance.instance_date)
 
@@ -354,7 +352,7 @@ export default function CalendarPage() {
         eventTypeId: event.event_type_id,
         instanceId: instance.id,
         recurrenceRule: event.recurrence_rule,
-        hostFamilyId: instance.host_family_id,
+        hostFamilyId: instanceHostId,
         isOnBreak: !!instBreakMsg,
         breakMessage: instBreakMsg,
         isRecurrenceGenerated: false,
@@ -452,22 +450,11 @@ export default function CalendarPage() {
     }
 
     // Build CalendarEvents from birthdays
-    const currentYear = currentDate.getFullYear()
     for (const member of birthdays) {
       if (!member.birth_month || !member.birth_day) continue
 
-      // Build the date for this year in the visible range
-      // We need to check if this birthday falls within the visible range
-      const birthdayDate = new Date(
-        currentYear,
-        member.birth_month - 1,
-        member.birth_day
-      )
-
-      // Check the date is actually in range
-      if (
-        days.some((d) => isSameDay(d, birthdayDate))
-      ) {
+      const birthdayDate = findDayByMonthDay(days, member.birth_month, member.birth_day)
+      if (birthdayDate) {
         calEvents.push({
           id: `birthday-${member.id}`,
           kind: "birthday",
@@ -485,13 +472,8 @@ export default function CalendarPage() {
       const wife = annMembersMap.get(ann.wife_member_id)
       if (!husband || !wife) continue
 
-      const annDate = new Date(
-        currentYear,
-        ann.anniversary_month - 1,
-        ann.anniversary_day
-      )
-
-      if (days.some((d) => isSameDay(d, annDate))) {
+      const annDate = findDayByMonthDay(days, ann.anniversary_month, ann.anniversary_day)
+      if (annDate) {
         const husbandFirst = husband.first_name ?? husband.full_name
         const wifeFirst = wife.first_name ?? wife.full_name
         calEvents.push({
@@ -579,7 +561,7 @@ export default function CalendarPage() {
 
     setEvents(calEvents)
     setLoading(false)
-  }, [visibleRange, visibleMonths, currentDate, days])
+  }, [visibleRange, visibleMonths, days])
 
   useEffect(() => {
     fetchData()
@@ -638,8 +620,8 @@ export default function CalendarPage() {
     if (!event.eventId) return
     if (!confirm(`Delete "${event.title}"? This removes the event and all its instances.`)) return
     const supabase = createClient()
-    const { error } = await supabase.from("events").delete().eq("id", event.eventId)
-    if (error) { toast.error(`Failed: ${error.message}`); return }
+    const failed = writeError(await supabase.from("events").delete().eq("id", event.eventId).select("id"))
+    if (failed) { toast.error(`Failed: ${failed}`); return }
     toast.success(`"${event.title}" deleted`)
     logAudit("event_deleted", "events", event.eventId, { title: event.title })
     setDialogOpen(false)
@@ -658,30 +640,64 @@ export default function CalendarPage() {
     setInstanceDialogOpen(true)
   }
 
-  async function handleCancelInstance(event: CalendarEvent) {
-    if (!event.instanceId) return
+  /** Cancel or restore one date of a series, or every day of a one-time event. */
+  async function setInstanceStatus(event: CalendarEvent, status: "cancelled" | "confirmed"): Promise<boolean> {
+    if (!event.eventId) return false
     const supabase = createClient()
-    const { error } = await supabase
+
+    let dates = [format(event.date, "yyyy-MM-dd")]
+    if (!event.recurrenceRule) {
+      const { data, error } = await supabase
+        .from("events")
+        .select("start_date, end_date")
+        .eq("id", event.eventId)
+        .returns<{ start_date: string | null; end_date: string | null }[]>()
+        .single()
+      if (error) { toast.error(`Failed: ${error.message}`); return false }
+      if (data.start_date) dates = datesBetween(data.start_date, data.end_date)
+    }
+
+    const { data: existing, error } = await supabase
       .from("event_instances")
-      .update({ status: "cancelled" } as never)
-      .eq("id", event.instanceId)
-    if (error) { toast.error(`Failed: ${error.message}`); return }
+      .select("id, instance_date")
+      .eq("event_id", event.eventId)
+      .in("instance_date", dates)
+      .returns<{ id: string; instance_date: string }[]>()
+    if (error) { toast.error(`Failed: ${error.message}`); return false }
+
+    if (existing.length > 0) {
+      const failed = writeError(await supabase
+        .from("event_instances")
+        .update({ status } as never)
+        .in("id", existing.map((i) => i.id))
+        .select("id"))
+      if (failed) { toast.error(`Failed: ${failed}`); return false }
+    }
+
+    const saved = new Set(existing.map((i) => i.instance_date))
+    const missing = dates.filter((d) => !saved.has(d))
+    if (status === "cancelled" && missing.length > 0) {
+      const failed = writeError(await supabase
+        .from("event_instances")
+        .insert(missing.map((instance_date) => ({ event_id: event.eventId, instance_date, status })) as never)
+        .select("id"))
+      if (failed) { toast.error(`Failed: ${failed}`); return false }
+    }
+    return true
+  }
+
+  async function handleCancelInstance(event: CalendarEvent) {
+    if (!(await setInstanceStatus(event, "cancelled"))) return
     toast.success(`"${event.title}" cancelled for ${format(event.date, "MMM d")}`)
-    logAudit("instance_cancelled", "event_instances", event.instanceId, { title: event.title, date: format(event.date, "yyyy-MM-dd") })
+    logAudit("instance_cancelled", "event_instances", event.instanceId ?? null, { title: event.title, date: format(event.date, "yyyy-MM-dd") })
     setDialogOpen(false)
     fetchData()
   }
 
   async function handleRestoreInstance(event: CalendarEvent) {
-    if (!event.instanceId) return
-    const supabase = createClient()
-    const { error } = await supabase
-      .from("event_instances")
-      .update({ status: "confirmed" } as never)
-      .eq("id", event.instanceId)
-    if (error) { toast.error(`Failed: ${error.message}`); return }
+    if (!(await setInstanceStatus(event, "confirmed"))) return
     toast.success(`"${event.title.replace(/^No /, "")}" restored for ${format(event.date, "MMM d")}`)
-    logAudit("instance_restored", "event_instances", event.instanceId, { title: event.title, date: format(event.date, "yyyy-MM-dd") })
+    logAudit("instance_restored", "event_instances", event.instanceId ?? null, { title: event.title, date: format(event.date, "yyyy-MM-dd") })
     setDialogOpen(false)
     fetchData()
   }

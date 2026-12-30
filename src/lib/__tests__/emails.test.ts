@@ -144,6 +144,7 @@ describe("email service", () => {
     expect(await removeEmail(db, email)).toBe("deleted")
 
     await sendNow(db, draft(), "u1", null, "", delivered)
+    db.tables.dispatch_queue.at(-1)!.status = "sent" // the server does this on delivery
     ;[email] = await listEmails(db)
     expect(await removeEmail(db, email)).toBe("archived")
     expect(db.tables.composed_instances[0].is_active).toBe(false)

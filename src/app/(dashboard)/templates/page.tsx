@@ -1,5 +1,6 @@
 "use client"
 
+import { canonicalTypeByTab, writeError } from "@/lib/calendar-utils"
 import { useEffect, useState, useCallback, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logAudit } from "@/lib/audit"
@@ -103,6 +104,8 @@ const EVENT_TYPE_TABS = [
 export default function TemplatesPage() {
   const [activeTab, setActiveTab] = useState("")
   const [templates, setTemplates] = useState<SavedTemplate[]>([])
+  // Saving after a failed load would replace real templates with empty ones
+  const [loadFailed, setLoadFailed] = useState(false)
   const [eventTypeIds, setEventTypeIds] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -154,16 +157,23 @@ export default function TemplatesPage() {
         .returns<{ id: string; name: string; subject_template: string; body_template: string; style_settings: Record<string, unknown> | null; is_active?: boolean }[]>(),
     ])
 
+    const loadError = etRes.error ?? tmplRes.error
+    setLoadFailed(!!loadError)
+    if (loadError) toast.error(`Could not load templates: ${loadError.message}`)
+
     if (customRes.data) setCustomTemplates(customRes.data.map((ct) => ({ ...ct, style_settings: ct.style_settings ?? undefined, is_active: ct.is_active !== false })))
 
     const idToTabName: Record<string, string> = {}
-    const tabNameToId: Record<string, string> = {}
     const dashSettings: Record<string, { showInDashboard: boolean; displayOrder: number; iconName: string; cardColor: string }> = {}
+    const defaultRows = pickDefaultTemplates(tmplRes.data ?? [])
+    const tabNameToId = canonicalTypeByTab(
+      (etRes.data ?? []).map((et) => ({ id: et.id, tab: (et.comm_type as string) ?? inferTemplateType(et.name) ?? et.name })),
+      defaultRows
+    )
     if (etRes.data) {
-      for (const et of etRes.data) {
-        const tabName = (et.comm_type as string) ?? inferTemplateType(et.name) ?? et.name
-        idToTabName[et.id] = tabName
-        tabNameToId[tabName] = et.id
+      for (const [tabName, id] of Object.entries(tabNameToId)) {
+        const et = etRes.data.find((t) => t.id === id)!
+        idToTabName[id] = tabName
         dashSettings[tabName] = {
           showInDashboard: et.show_in_dashboard ?? true,
           displayOrder: et.display_order ?? 0,
@@ -187,7 +197,7 @@ export default function TemplatesPage() {
     const subjs: Record<string, string> = { ...SUBJECT_FALLBACKS }
 
     if (tmplRes.data) {
-      for (const t of pickDefaultTemplates(tmplRes.data)) {
+      for (const t of defaultRows) {
         const etName = idToTabName[t.event_type_id]
         if (!etName) continue
 
@@ -253,106 +263,6 @@ export default function TemplatesPage() {
       case "bulletin": return bulletinData
       case "shoebox_ministry": return shoeboxMinistryData
       default: return {}
-    }
-  }
-
-  const ET_NAME_TO_COMM_TYPE: Record<string, string> = {
-    birthday: "birthday",
-    anniversary: "anniversary",
-    bible_study: "bible_study",
-    womens_study: "womens_study",
-    prayer_meeting: "prayer_meeting",
-    bulletin: "bulletin",
-    shoebox_ministry: "shoebox_ministry",
-  }
-
-  async function checkAndOfferDraftRefresh(typeName: string, bodyJson: string, subjectTmpl: string) {
-    const commType = ET_NAME_TO_COMM_TYPE[typeName]
-    if (!commType) return
-
-    const supabase = createClient()
-    const { data: drafts } = await supabase
-      .from("composed_instances")
-      .select("id, name, week_start")
-      .eq("template_type", commType)
-      .eq("is_active", true)
-      .returns<{ id: string; name: string; week_start: string | null }[]>()
-
-    if (!drafts || drafts.length === 0) return
-
-    const label = typeName.replace(/_/g, " ")
-    toast(`${drafts.length} saved draft${drafts.length > 1 ? "s" : ""} use the old ${label} template`, {
-      duration: 10000,
-      action: {
-        label: "Refresh Drafts",
-        onClick: async () => {
-          const parsed = JSON.parse(bodyJson)
-          let updated = 0
-          for (const draft of drafts) {
-            const { error } = await supabase
-              .from("composed_instances")
-              .update({
-                form_data: parsed,
-                subject: subjectTmpl,
-              } as never)
-              .eq("id", draft.id)
-            if (!error) updated++
-          }
-          if (updated > 0) {
-            toast.success(`${updated} draft${updated > 1 ? "s" : ""} refreshed with new template`)
-            logAudit("drafts_refreshed_from_template", "composed_instances", null, { typeName, count: updated })
-          }
-        },
-      },
-    })
-  }
-
-  async function syncOperationalDataToDb(typeName: string) {
-    const etId = eventTypeIds[typeName]
-    if (!etId) return
-
-    const supabase = createClient()
-
-    const { data: events } = await supabase
-      .from("events")
-      .select("id")
-      .eq("event_type_id", etId)
-      .eq("is_active", true)
-      .limit(1)
-      .returns<{ id: string }[]>()
-
-    if (!events || events.length === 0) return
-    const eventId = events[0].id
-
-    const formData = getDataForType(typeName) as Record<string, unknown>
-
-    const formLocations = formData.locations as { label: string; breaks?: { from: string; to: string; message: string }[] }[] | undefined
-
-    // REMOVED: Break management from templates
-    // Breaks are now managed ONLY in Calendar page to prevent data loss
-    // Previous code here was deleting ALL breaks for the event, including
-    // those manually added via Calendar, causing the "break disappearing" bug
-    //
-    // If you need to manage breaks, use: Calendar page → Click event → Breaks section
-
-    const zoomLink = formData.zoomLink as string | undefined
-    if (zoomLink) {
-      await supabase.from("event_virtual_config").upsert({
-        event_id: eventId,
-        platform: "zoom",
-        meeting_link: zoomLink,
-        meeting_id: (formData.zoomMeetingId as string) || null,
-        passcode: (formData.zoomPasscode as string) || null,
-        is_active: true,
-      } as never, { onConflict: "event_id" })
-    }
-
-    const eventUpdates: Record<string, unknown> = {}
-    if (formData.topic) eventUpdates.topic = formData.topic
-    if (formData.dinnerNote !== undefined) eventUpdates.dinner_note = formData.dinnerNote || null
-    if (formData.signupLink !== undefined) eventUpdates.signup_link = formData.signupLink || null
-    if (Object.keys(eventUpdates).length > 0) {
-      await supabase.from("events").update(eventUpdates as never).eq("id", eventId)
     }
   }
 
@@ -439,9 +349,7 @@ export default function TemplatesPage() {
         } else {
           toast.success(`${typeName.replace(/_/g, " ")} template saved`)
           logAudit("template_updated", "email_templates", existing.id, { typeName })
-          await syncOperationalDataToDb(typeName)
           await fetchTemplates()
-          await checkAndOfferDraftRefresh(typeName, bodyJson, subjectTmpl)
         }
       } else {
         const { data: inserted, error } = await supabase
@@ -462,7 +370,6 @@ export default function TemplatesPage() {
         } else {
           toast.success(`${typeName.replace(/_/g, " ")} template created`)
           logAudit("template_created", "email_templates", inserted?.id, { typeName })
-          await syncOperationalDataToDb(typeName)
           await fetchTemplates()
         }
       }
@@ -787,7 +694,7 @@ export default function TemplatesPage() {
                   <div className="flex gap-2 pt-2">
                     <Button
                       onClick={() => handleSave(tab.name)}
-                      disabled={saving}
+                      disabled={saving || loadFailed}
                       style={{ backgroundColor: tab.color }}
                       className="text-white hover:opacity-90"
                     >
@@ -877,7 +784,7 @@ export default function TemplatesPage() {
                     }
 
                     if (editingCustom && data.id) {
-                      const { error } = await supabase
+                      const failed = writeError(await supabase
                         .from("email_templates")
                         .update({
                           name: data.name,
@@ -886,9 +793,10 @@ export default function TemplatesPage() {
                           style_settings: data.styleSettings,
                         } as never)
                         .eq("id", data.id)
+                        .select("id"))
 
-                      if (error) {
-                        toast.error(`Failed: ${error.message}`)
+                      if (failed) {
+                        toast.error(`Failed: ${failed}`)
                       } else {
                         toast.success(`"${data.name}" updated`)
                         logAudit("custom_template_updated", "email_templates", data.id, { name: data.name })
@@ -925,9 +833,9 @@ export default function TemplatesPage() {
                   }}
                   onToggleActive={async (id, isActive) => {
                     const supabase = createClient()
-                    const { error } = await supabase.from("email_templates").update({ is_active: isActive } as never).eq("id", id)
-                    if (error) {
-                      toast.error(`Failed: ${error.message}`)
+                    const failed = writeError(await supabase.from("email_templates").update({ is_active: isActive } as never).eq("id", id).select("id"))
+                    if (failed) {
+                      toast.error(`Failed: ${failed}`)
                     } else {
                       const tmpl = customTemplates.find((t) => t.id === id)
                       toast.success(isActive ? `"${tmpl?.name}" activated` : `"${tmpl?.name}" deactivated`)
@@ -957,9 +865,9 @@ export default function TemplatesPage() {
                   onToggleActive={async (id, name, currentActive) => {
                     const supabase = createClient()
                     const newActive = !currentActive
-                    const { error } = await supabase.from("email_templates").update({ is_active: newActive } as never).eq("id", id)
-                    if (error) {
-                      toast.error(`Failed: ${error.message}`)
+                    const failed = writeError(await supabase.from("email_templates").update({ is_active: newActive } as never).eq("id", id).select("id"))
+                    if (failed) {
+                      toast.error(`Failed: ${failed}`)
                     } else {
                       toast.success(newActive ? `"${name}" activated` : `"${name}" deactivated`)
                       logAudit("custom_template_toggled_active", "email_templates", id, { name, is_active: newActive })
@@ -970,9 +878,9 @@ export default function TemplatesPage() {
                   onDelete={async (id, name) => {
                     if (!confirm(`Delete template "${name}"?`)) return
                     const supabase = createClient()
-                    const { error } = await supabase.from("email_templates").delete().eq("id", id)
-                    if (error) {
-                      toast.error(`Failed: ${error.message}`)
+                    const failed = writeError(await supabase.from("email_templates").delete().eq("id", id).select("id"))
+                    if (failed) {
+                      toast.error(`Failed: ${failed}`)
                     } else {
                       toast.success(`"${name}" deleted`)
                       logAudit("custom_template_deleted", "email_templates", id, { name })

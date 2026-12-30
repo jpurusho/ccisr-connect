@@ -1,5 +1,6 @@
 "use client"
 
+import { planDateShift, writeError } from "@/lib/calendar-utils"
 import { useEffect, useState, useCallback } from "react"
 import { format, addDays, isAfter } from "date-fns"
 import { createClient } from "@/lib/supabase/client"
@@ -78,6 +79,9 @@ export function EventFormDialog({
   const [endTime, setEndTime] = useState("")
   const [originalTime, setOriginalTime] = useState<string | null>(null)
   const [originalEndTime, setOriginalEndTime] = useState<string | null>(null)
+  // Dates and weekday as loaded, to carry saved occurrences along when they change
+  const [original, setOriginal] = useState<{ rule: string | null; start: string | null; end: string | null }>({ rule: null, start: null, end: null })
+  const [loadFailed, setLoadFailed] = useState(false)
   const [recurrenceFreq, setRecurrenceFreq] = useState<"NONE" | "WEEKLY" | "MONTHLY">("WEEKLY")
   const [recurrenceDay, setRecurrenceDay] = useState("FR")
   const [recurrenceNth, setRecurrenceNth] = useState("")
@@ -131,6 +135,8 @@ export function EventFormDialog({
     setShowBreakInBulletin(true)
     setPromoteFrom("")
     setLoaded(false)
+    setLoadFailed(false)
+    setOriginal({ rule: null, start: null, end: null })
   }, [initialDate])
 
   useEffect(() => {
@@ -172,14 +178,20 @@ export function EventFormDialog({
           start_date: string | null; end_date: string | null; is_active: boolean
           show_break_in_bulletin: boolean; promote_from: string | null
         }
-        const { data: event } = await supabase
+        const { data: event, error: loadError } = await supabase
           .from("events")
           .select("*")
           .eq("id", eventId)
           .returns<EventRow[]>()
           .single()
 
+        if (loadError || !event) {
+          setLoadFailed(true)
+          toast.error(`Could not load this event: ${loadError?.message ?? "not found"}`)
+        }
+
         if (event) {
+          setOriginal({ rule: event.recurrence_rule, start: event.start_date, end: event.end_date })
           setTitle(event.title ?? "")
           setEventTypeId(event.event_type_id ?? "")
           setTime(event.default_time ?? "")
@@ -344,12 +356,50 @@ export function EventFormDialog({
           }
         }
 
-        const { error } = await supabase
+        const failed = writeError(await supabase
           .from("events")
           .update(payload as never)
           .eq("id", eventId)
+          .select("id"))
 
-        if (error) { toast.error(`Failed: ${error.message}`); return }
+        if (failed) { toast.error(`Failed: ${failed}`); return }
+
+        // A one-time event that moved takes its saved date(s) along
+        if (!original.rule && !recurrenceRule && original.start && startDate && original.start !== startDate) {
+          const { data: rows, error: rowsError } = await supabase
+            .from("event_instances")
+            .select("id, instance_date")
+            .eq("event_id", eventId)
+            .returns<{ id: string; instance_date: string }[]>()
+          if (rowsError) toast.error(`Event moved, but its old date was not updated: ${rowsError.message}`)
+          for (const move of planDateShift(rows ?? [], original.start, original.end, startDate)) {
+            const moveFailed = writeError(await supabase
+              .from("event_instances")
+              .update({ instance_date: move.instance_date } as never)
+              .eq("id", move.id)
+              .select("id"))
+            if (moveFailed) toast.error(`Event moved, but its old date was not updated: ${moveFailed}`)
+          }
+        }
+
+        // A series that changed weekday leaves saved changes on the old day: offer to remove them
+        if (original.rule && recurrenceRule && parseRecurrenceRule(original.rule).byDay !== recurrenceDay) {
+          const oldDay = parseRecurrenceRule(original.rule).byDay
+          const { data: rows } = await supabase
+            .from("event_instances")
+            .select("id, instance_date")
+            .eq("event_id", eventId)
+            .gte("instance_date", format(new Date(), "yyyy-MM-dd"))
+            .returns<{ id: string; instance_date: string }[]>()
+          const stale = (rows ?? []).filter((r) => dayCodeFromDate(new Date(r.instance_date + "T00:00:00")) === oldDay)
+          if (stale.length > 0 && confirm(
+            `${stale.length} upcoming date(s) on the old day have saved changes (${stale.map((r) => r.instance_date).join(", ")}).\n\n` +
+            "Click OK to remove them so only the new day shows, or Cancel to keep them."
+          )) {
+            const removeFailed = writeError(await supabase.from("event_instances").delete().in("id", stale.map((r) => r.id)).select("id"))
+            if (removeFailed) toast.error(`Old dates were not removed: ${removeFailed}`)
+          }
+        }
 
         // Update future instances if user confirmed
         if (updateFutureInstances) {
@@ -415,8 +465,8 @@ export function EventFormDialog({
     setSaving(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("events").delete().eq("id", eventId)
-      if (error) { toast.error(`Failed: ${error.message}`); return }
+      const failed = writeError(await supabase.from("events").delete().eq("id", eventId).select("id"))
+      if (failed) { toast.error(`Failed: ${failed}`); return }
       toast.success(`"${title}" deleted`)
       logAudit("event_deleted", "events", eventId, { title })
       onSuccess?.()
@@ -838,7 +888,7 @@ export function EventFormDialog({
             </Button>
           )}
           <SheetClose render={<Button variant="outline" />}>Cancel</SheetClose>
-          <Button onClick={handleSave} disabled={saving || !title.trim() || !eventTypeId}>
+          <Button onClick={handleSave} disabled={saving || loadFailed || !title.trim() || !eventTypeId}>
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
             {mode === "create" ? "Create" : "Save Changes"}
           </Button>

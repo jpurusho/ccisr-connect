@@ -33,10 +33,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Rate limiting: 5 requests per 5 minutes per IP. The scheduled job is exempt,
-  // otherwise its sixth due email in one morning would be refused.
+  // Rate limiting: 30 requests per 5 minutes per IP. The scheduled job is exempt,
+  // otherwise a busy morning of due email in one morning would be refused.
   const rateLimit = isServerCall ? { allowed: true } : rateLimitByIp(req, {
-    maxRequests: 5,
+    maxRequests: 30,
     windowMs: 5 * 60 * 1000,
     namespace: "dispatch-send",
   })
@@ -81,12 +81,29 @@ export async function POST(req: NextRequest) {
     return ApiError.badRequest("Dispatch is cancelled")
   }
 
+  // Claim the row in one step, so two tabs or the daily job can't both send it
+  const { data: claimed, error: claimErr } = await supabase
+    .from("dispatch_queue")
+    .update({ status: "sending" } as never)
+    .eq("id", dispatchId)
+    .in("status", ["pending", "previewed", "approved", "failed"])
+    .select("id")
+  if (claimErr) {
+    return ApiError.internalError(claimErr.message)
+  }
+  if (!claimed?.length) {
+    return ApiError.conflict("This email is already being sent")
+  }
+
+  const fail = (message: string) =>
+    supabase
+      .from("dispatch_queue")
+      .update({ status: "failed", error_message: message } as never)
+      .eq("id", dispatchId)
+
   // Fetch SMTP config
   if (!dispatch.smtp_config_id) {
-    await supabase
-      .from("dispatch_queue")
-      .update({ status: "failed", error_message: "No SMTP account configured" } as never)
-      .eq("id", dispatchId)
+    await fail("No SMTP account configured")
     return ApiError.badRequest("No SMTP account configured")
   }
 
@@ -97,10 +114,7 @@ export async function POST(req: NextRequest) {
     .single()
 
   if (smtpErr || !smtp) {
-    await supabase
-      .from("dispatch_queue")
-      .update({ status: "failed", error_message: "SMTP config not found" } as never)
-      .eq("id", dispatchId)
+    await fail("SMTP config not found")
     return ApiError.notFound("SMTP config not found")
   }
 
@@ -112,10 +126,16 @@ export async function POST(req: NextRequest) {
   }
 
   if (dispatch.mailing_list_id) {
-    const { data: members } = await supabase
+    const { data: members, error: membersErr } = await supabase
       .from("mailing_list_members")
       .select("external_email, recipient_type, members(email)")
       .eq("mailing_list_id", dispatch.mailing_list_id)
+
+    // A partial list must never be sent and recorded as complete
+    if (membersErr) {
+      await fail(`Could not load the mailing list: ${membersErr.message}`)
+      return ApiError.internalError("Could not load the mailing list")
+    }
 
     if (members) {
       for (const m of members as unknown as Array<{
@@ -131,11 +151,16 @@ export async function POST(req: NextRequest) {
     }
 
     // Also check google_group_email on the mailing list (but skip if already in TO/CC/BCC)
-    const { data: mlData } = await supabase
+    const { data: mlData, error: mlErr } = await supabase
       .from("mailing_lists")
       .select("google_group_email")
       .eq("id", dispatch.mailing_list_id)
       .single()
+
+    if (mlErr) {
+      await fail(`Could not load the mailing list: ${mlErr.message}`)
+      return ApiError.internalError("Could not load the mailing list")
+    }
 
     if (mlData?.google_group_email) {
       const groupEmails = mlData.google_group_email
@@ -161,18 +186,9 @@ export async function POST(req: NextRequest) {
 
   const allRecipients = [...recipients.to, ...recipients.cc, ...recipients.bcc]
   if (allRecipients.length === 0) {
-    await supabase
-      .from("dispatch_queue")
-      .update({ status: "failed", error_message: "No recipients found" } as never)
-      .eq("id", dispatchId)
+    await fail("No recipients found")
     return ApiError.badRequest("No recipients found")
   }
-
-  // Mark as sending
-  await supabase
-    .from("dispatch_queue")
-    .update({ status: "sending" } as never)
-    .eq("id", dispatchId)
 
   // Create SMTP transport
   try {
@@ -247,13 +263,7 @@ export async function POST(req: NextRequest) {
     const errorMessage =
       err instanceof Error ? err.message : "Unknown SMTP error"
 
-    await supabase
-      .from("dispatch_queue")
-      .update({
-        status: "failed",
-        error_message: errorMessage,
-      } as never)
-      .eq("id", dispatchId)
+    await fail(errorMessage)
 
     return ApiError.internalError(errorMessage)
   }

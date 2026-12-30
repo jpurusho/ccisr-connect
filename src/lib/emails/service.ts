@@ -3,6 +3,7 @@
 //   - each send (queued or sent) is a dispatch_queue row with the same template_type
 // Sent rows are history and are never rewritten here.
 
+import { deliverOrFail } from "./deliver"
 import { format, startOfWeek } from "date-fns"
 import type { TemplateStyleSettings } from "@/lib/email/card-builder"
 import type { VisualConfig } from "@/lib/email/visual-config-types"
@@ -322,7 +323,7 @@ async function insertDispatch(
   email: Email,
   userId: string | null,
   ctx: SmartContext,
-  send: { label: string; scheduledAt: Date; status: "approved" | "sending" }
+  send: { label: string; scheduledAt: Date; status: "approved" | "pending" }
 ): Promise<string> {
   const { data, error } = await db
     .from("dispatch_queue")
@@ -365,7 +366,7 @@ export async function scheduleSend(
 
 /**
  * Save and send immediately. `deliver` asks the server to send one dispatch.
- * A failed delivery is recorded as failed instead of being left "sending".
+ * A failed delivery is recorded as failed instead of being left queued.
  */
 export async function sendNow(
   db: Db,
@@ -379,20 +380,10 @@ export async function sendNow(
   const id = await insertDispatch(db, saved, userId, ctx, {
     label,
     scheduledAt: new Date(),
-    status: "sending",
+    status: "pending",
   })
-  // A dropped connection counts as a failure; the status guard below leaves the
-  // row alone if the server did in fact send it.
-  const result = await deliver(id).catch((err: Error) => ({ ok: false, error: err.message }))
-  if (!result.ok) {
-    const message = result.error || "Send failed"
-    await db
-      .from("dispatch_queue")
-      .update({ status: "failed", error_message: message })
-      .eq("id", id)
-      .eq("status", "sending")
-    throw new Error(message)
-  }
+  const result = await deliverOrFail(db, id, deliver)
+  if (!result.ok) throw new Error(result.error)
   return saved
 }
 

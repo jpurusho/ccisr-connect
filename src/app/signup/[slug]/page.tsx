@@ -1,5 +1,6 @@
 "use client"
 
+import { isPastMonth } from "@/lib/signup/months"
 import { useEffect, useState, useCallback } from "react"
 import { useParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -30,6 +31,7 @@ interface FormData {
   show_responses?: boolean
   hidden_custom_items?: Record<string, string[]>
   muted?: boolean
+  target_year?: number | null
 }
 
 interface MemberResult {
@@ -102,6 +104,8 @@ export default function PublicSignupPage() {
   const [lookupLoading, setLookupLoading] = useState(false)
   const [selectedMember, setSelectedMember] = useState<MemberResult | null>(null)
 
+  const [isAdmin, setIsAdmin] = useState(false)
+
   // Edit mode state
   const [editMode, setEditMode] = useState(false)
   const [editResponseId, setEditResponseId] = useState<string | null>(null)
@@ -120,6 +124,7 @@ export default function PublicSignupPage() {
       }
       const data = await res.json()
       setForm(data.form)
+      setIsAdmin(!!data.isAdmin)
 
       // Initialize form values
       const initial: Record<string, unknown> = {}
@@ -217,6 +222,8 @@ export default function PublicSignupPage() {
       const data = await res.json()
       setEditResponseId(data.responseId)
       setValues(data.data)
+      const nameField = form.fields.find((f) => f.type === "member_lookup")
+      setLookupQuery(nameField ? String(data.data[nameField.id] ?? "") : "")
       setEditMode(true)
       setSubmitted(false)
       // Scroll to form
@@ -235,6 +242,8 @@ export default function PublicSignupPage() {
     setEditResponseId(null)
     setEditPhoneLast4("")
     setEditLookupError(null)
+    setLookupQuery("")
+    setSelectedMember(null)
     // Reset form values
     if (form) {
       const initial: Record<string, unknown> = {}
@@ -588,6 +597,7 @@ export default function PublicSignupPage() {
                 hiddenCustomItems={form.hidden_custom_items}
                 colors={colors}
                 disabled={form.muted || false}
+                isAdmin={isAdmin}
               />
               </div>
               )
@@ -598,6 +608,7 @@ export default function PublicSignupPage() {
           {form.show_responses !== false && form.visibility === "public_link" && responses.length > 0 && (
             <SignupList
               responses={responses}
+              monthYear={(form.fields.find((f) => f.type === "month_picker") as { year?: number } | undefined)?.year ?? form.target_year}
               fields={form.fields}
               colors={colors}
               formId={form.id}
@@ -645,9 +656,9 @@ export default function PublicSignupPage() {
                 const monthField = form.fields.find((f) => f.type === "month_picker")
                 if (!monthField || !monthField.required) return false
                 const excluded = new Set((monthField as { excludeMonths?: number[] }).excludeMonths ?? [])
-                const currentMonth = new Date().getMonth() + 1
+                const year = (monthField as { year?: number }).year ?? form.target_year
                 const takenMonths = new Set(responses.map((r) => r.data[monthField.id] as number).filter((m) => typeof m === "number" && m > 0))
-                const hasOpen = Array.from({ length: 12 }, (_, i) => i + 1).some((m) => m >= currentMonth && !excluded.has(m) && !takenMonths.has(m))
+                const hasOpen = Array.from({ length: 12 }, (_, i) => i + 1).some((m) => !isPastMonth(m, year) && !excluded.has(m) && !takenMonths.has(m))
                 return !hasOpen
               })()}
               aria-label={editMode ? "Update your response" : "Submit signup form"}
@@ -928,7 +939,7 @@ function ByPersonView({ responses, fields, claimFields, colors }: { responses: R
 
 // ── Collapsible Signup List ──────────────────────────────────────────────────
 
-function SignupList({ responses, fields, colors, formId, slug, muted, onRemoved, onRefresh }: { responses: ResponseEntry[]; fields: SignupFieldConfig[]; colors: ReturnType<typeof getThemeColors>; formId: string; slug: string; muted: boolean; onRemoved: (id: string) => void; onRefresh: (responses: ResponseEntry[], fields: SignupFieldConfig[]) => void }) {
+function SignupList({ responses, fields, colors, formId, slug, monthYear, muted, onRemoved, onRefresh }: { responses: ResponseEntry[]; fields: SignupFieldConfig[]; colors: ReturnType<typeof getThemeColors>; formId: string; slug: string; monthYear?: number | null; muted: boolean; onRemoved: (id: string) => void; onRefresh: (responses: ResponseEntry[], fields: SignupFieldConfig[]) => void }) {
   const [open, setOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [activeTab, setActiveTab] = useState<"all" | "items" | "unpicked" | "person">("all")
@@ -955,13 +966,13 @@ function SignupList({ responses, fields, colors, formId, slug, muted, onRemoved,
   const phoneField = fields.find((f) => f.type === "phone")
   const monthField = fields.find((f) => f.type === "month_picker")
   const claimFields = fields.filter((f) => f.type === "claim_select")
-  const currentMonth = new Date().getMonth() + 1
+  const isPastSignupMonth = (month: number) => month > 0 && isPastMonth(month, monthYear)
 
   function initiateRemove(responseId: string, data: Record<string, unknown>) {
     if (muted) return // can't remove when form is muted
     const phone = phoneField ? (data[phoneField.id] as string) : ""
     const month = monthField ? (data[monthField.id] as number) : 0
-    if (month > 0 && month < currentMonth) return // can't remove past months
+    if (isPastSignupMonth(month)) return // can't remove past months
     if (phone) {
       setVerifyTarget({ id: responseId, phone })
       setVerifyPhone("")
@@ -1090,7 +1101,7 @@ function SignupList({ responses, fields, colors, formId, slug, muted, onRemoved,
               <div className="p-2 space-y-1.5">
                 {responses.map((r) => {
                   const month = monthField ? (r.data[monthField.id] as number) : 0
-                  const isPast = month > 0 && month < currentMonth
+                  const isPast = isPastSignupMonth(month)
                   return (
                     <ResponseRow
                       key={r.id}
@@ -1210,7 +1221,9 @@ function FieldRenderer({
   hiddenCustomItems,
   colors,
   disabled,
+  isAdmin,
 }: {
+  isAdmin: boolean
   field: SignupFieldConfig
   allFields: SignupFieldConfig[]
   value: unknown
@@ -1438,7 +1451,7 @@ function FieldRenderer({
                           {available > 0 && ` • ${available} available`}
                           {isFull && canIncrease && " • full"}
                         </span>
-                        {canIncrease && !disabled && (
+                        {canIncrease && isAdmin && !disabled && (
                           <span className="flex items-center gap-1.5 mt-1">
                             <button
                               type="button"
@@ -1546,7 +1559,7 @@ function FieldRenderer({
                         disabled={disabled || (!canIncrease && (isFull || currentCount >= maxAllowed))}
                         onClick={async () => {
                           const needsExpand = currentCount >= available + currentCount
-                          if (canIncrease && needsExpand) {
+                          if (canIncrease && isAdmin && needsExpand) {
                             const newCap = currentCapacity + 1
                             try {
                               const res = await fetch("/api/signup/update-capacity", {
@@ -1735,7 +1748,7 @@ function FieldRenderer({
 
     case "month_picker": {
       const excluded = new Set(field.excludeMonths ?? [])
-      const currentMonth = new Date().getMonth() + 1
+      const year = field.year ?? form.target_year
       const nameField = allFields.find((f) => f.type === "member_lookup" || (f.type === "text" && f.order === 0))
       const takenMap = new Map<number, string>()
       for (const r of responses) {
@@ -1753,7 +1766,7 @@ function FieldRenderer({
             {MONTHS.map((m, i) => {
               const month = i + 1
               const isExcluded = excluded.has(month)
-              const isPast = month < currentMonth
+              const isPast = isPastMonth(month, year)
               const isTaken = takenMap.has(month)
               const takenBy = takenMap.get(month)
               const isSelected = (value as number) === month

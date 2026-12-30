@@ -196,3 +196,22 @@ describe('GET /api/cards/preview', () => {
     )
   })
 })
+
+describe('GET /api/cards/preview escaping', () => {
+  it('escapes query values and drops script links', async () => {
+    const { validateRequest } = await import('@/lib/validation-schemas')
+    const { rateLimitByIp } = await import('@/lib/rate-limit')
+    const { buildBibleStudyCard } = await import('@/lib/email/card-builder')
+    vi.mocked(rateLimitByIp).mockReturnValue({ allowed: true, remaining: 29, resetAt: 0 })
+    vi.mocked(validateRequest).mockReturnValue({ success: true, data: { type: 'bible_study' } })
+
+    const url = new URL('https://test.example.com/api/cards/preview?type=bible_study')
+    url.searchParams.set('topic', '<img src=x onerror=alert(1)>')
+    url.searchParams.set('zoom', 'javascript:alert(1)')
+    await GET(new NextRequest(url))
+
+    const data = vi.mocked(buildBibleStudyCard).mock.calls.at(-1)![0]
+    expect(data.topic).toBe('&lt;img src=x onerror=alert(1)&gt;')
+    expect(JSON.stringify(data)).not.toContain('javascript:')
+  })
+})

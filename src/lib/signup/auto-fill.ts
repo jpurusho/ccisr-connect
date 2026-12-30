@@ -24,6 +24,33 @@ export interface AutoFillResult {
 
 const MONTHS = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
+/**
+ * Whether a signup answer is for this month of this year. When the form names no
+ * year, a month means its next occurrence after the person signed up.
+ */
+export function matchesMonth(
+  value: unknown,
+  year: number,
+  month: number,
+  formYear: number | null | undefined,
+  signedUpAt: string
+): boolean {
+  if (typeof value === "string" && /^\d{4}-\d{2}/.test(value)) {
+    return Number(value.slice(0, 4)) === year && Number(value.slice(5, 7)) === month
+  }
+  const named =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? MONTHS.findIndex((m) => m.toLowerCase() === value.toLowerCase())
+        : -1
+  if (named !== month) return false
+  if (formYear) return formYear === year
+  const signedUp = new Date(signedUpAt)
+  if (isNaN(signedUp.getTime())) return true
+  return year === signedUp.getFullYear() + (month < signedUp.getMonth() + 1 ? 1 : 0)
+}
+
 export async function resolveSignupAutoFill(
   linkedFormId: string,
   fieldMap: SignupFieldMap,
@@ -34,9 +61,9 @@ export async function resolveSignupAutoFill(
 
   const { data: form } = await supabase
     .from("signup_forms")
-    .select("id, fields")
+    .select("id, fields, target_year")
     .eq("id", linkedFormId)
-    .returns<{ id: string; fields: unknown[] }[]>()
+    .returns<{ id: string; fields: { id?: string; year?: number }[]; target_year: number | null }[]>()
     .single()
 
   if (!form) return { source: "none" }
@@ -50,30 +77,18 @@ export async function resolveSignupAutoFill(
 
   if (!responses || responses.length === 0) return { source: "none" }
 
-  const matchingResponse = responses.find((r) => {
-    const matchVal = r.data[fieldMap.match_field]
-    if (typeof matchVal === "number") return matchVal === month
-    if (typeof matchVal === "string") {
-      const monthIdx = MONTHS.findIndex((m) => m.toLowerCase() === matchVal.toLowerCase())
-      if (monthIdx > 0) return monthIdx === month
-    }
-    return false
-  })
+  const year = weekDate.getFullYear()
+  const formYear = form.fields?.find((f) => f.id === fieldMap.match_field)?.year ?? form.target_year
+  const isThisMonth = (r: { data: Record<string, unknown>; created_at: string }) =>
+    matchesMonth(r.data[fieldMap.match_field], year, month, formYear, r.created_at)
+  const matchingResponse = responses.find(isThisMonth)
 
   // Check if this is a helpers-type mapping (collects multiple responses)
   const hasHelperFields = fieldMap.mappings.some((m) => m.card_field === "helper_role" || m.card_field === "helper_name")
 
   if (hasHelperFields) {
     // For helpers: collect ALL matching responses (multiple signups per week)
-    const allMatching = responses.filter((r) => {
-      const matchVal = r.data[fieldMap.match_field]
-      if (typeof matchVal === "number") return matchVal === month
-      if (typeof matchVal === "string") {
-        const monthIdx = MONTHS.findIndex((m) => m.toLowerCase() === matchVal.toLowerCase())
-        if (monthIdx > 0) return monthIdx === month
-      }
-      return false
-    })
+    const allMatching = responses.filter(isThisMonth)
 
     if (allMatching.length === 0) return { source: "none" }
 
