@@ -26,6 +26,7 @@ import {
   type EmailTemplate,
   type EmailWithSends,
   type SmartContext,
+  emailName,
 } from "@/lib/emails/service"
 
 export interface SenderOption {
@@ -144,7 +145,7 @@ export function EmailEditorSheet({
         result.cancelledSends && `${result.cancelledSends} dated after the event cancelled`,
       ].filter(Boolean)
       toast.success(["Saved", ...notes].join(". "))
-      logAudit("email_saved", "composed_instances", email.id, { name: email.name })
+      logAudit("email_saved", "composed_instances", email.id, { name: emailName(email) })
     })
 
   const handleSend = () => {
@@ -170,7 +171,7 @@ export function EmailEditorSheet({
       setDate("")
       setLabel("")
       toast.success("Scheduled")
-      logAudit("email_scheduled", "composed_instances", email.id, { name: email.name, date })
+      logAudit("email_scheduled", "composed_instances", email.id, { name: emailName(email), date })
     })
   }
 
@@ -199,7 +200,7 @@ export function EmailEditorSheet({
     <Sheet open onOpenChange={(open) => { if (!open) close() }}>
       <SheetContent side="right" wide className="overflow-y-auto">
         <SheetHeader>
-          <SheetTitle>{initial.isNew ? "New email" : email.name || "Email"}</SheetTitle>
+          <SheetTitle>{initial.isNew ? "New email" : emailName(email)}</SheetTitle>
           <SheetDescription>
             {past
               ? "The event date has passed, so this email can no longer be sent. Use “Use again” on the list to reuse it."

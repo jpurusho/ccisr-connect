@@ -57,6 +57,16 @@ export interface EmailTemplate {
   style_settings: Record<string, unknown> | null
 }
 
+const UNNAMED = "Untitled email"
+
+/**
+ * What to call an email in lists. An empty `name` means it follows the heading,
+ * then the subject, so it is never stuck with what it was first saved as.
+ */
+export function emailName(email: Pick<Email, "name" | "subject" | "content">): string {
+  return email.name.trim() || email.content.title?.trim() || email.subject.trim() || UNNAMED
+}
+
 export function newEmail(template?: EmailTemplate | null): Email {
   let parsed: Record<string, unknown> = {}
   if (template) {
@@ -170,9 +180,11 @@ interface EmailRow {
 function fromRow(row: EmailRow): Email {
   const { _email, ...content } = row.form_data ?? {}
   const meta = (_email ?? {}) as Partial<EmailMeta>
+  // A stored name that only repeats the heading or subject was filled in for us
+  const automatic = [UNNAMED, content.title, row.subject].includes(row.name)
   return {
     id: row.id,
-    name: row.name,
+    name: automatic ? "" : row.name,
     subject: row.subject,
     content: contentFromTemplate(content),
     meta: {
@@ -227,7 +239,7 @@ function recipientColumns(email: Email) {
 
 async function writeEmail(db: Db, email: Email, userId: string | null) {
   const columns = {
-    name: email.name.trim() || email.content.title || "Untitled email",
+    name: emailName(email),
     subject: email.subject.trim(),
     form_data: { ...email.content, _email: email.meta },
     is_active: email.isActive,

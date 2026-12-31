@@ -1,6 +1,6 @@
 "use client"
 
-import { listEmails } from "@/lib/emails/service"
+import { listEmails, emailName } from "@/lib/emails/service"
 import { composeSubject, emailState, isOverdue, isWaiting, type EmailState } from "@/lib/emails/schedule"
 import { createEmailHref, CUSTOM_WEEKLY, eventKey } from "@/lib/emails/event-details"
 import { useEffect, useState, useMemo } from "react"
@@ -1327,7 +1327,7 @@ export default function DashboardPage() {
         emails
           .flatMap((e) => {
             const next = e.sends.find(isWaiting)?.scheduled_at
-            return next ? [{ id: e.id, name: e.name, nextSend: next }] : []
+            return next ? [{ id: e.id, name: emailName(e), nextSend: next }] : []
           })
           .sort((a, b) => a.nextSend.localeCompare(b.nextSend))
       )

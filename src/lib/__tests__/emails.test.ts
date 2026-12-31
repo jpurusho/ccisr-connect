@@ -14,6 +14,7 @@ import {
   sendNow,
   type Email,
   applyTemplate, newEventEmail, duplicateEmail as duplicateForEvent,
+  emailName,
 } from "@/lib/emails/service"
 
 const template = {
@@ -258,5 +259,17 @@ describe('scheduled send safeguards', () => {
     expect(isOverdue(due, new Date('2026-12-31T15:30:00Z'))).toBe(false)
     expect(isOverdue(due, new Date('2026-12-31T16:30:00Z'))).toBe(true)
     expect(isOverdue(null, new Date())).toBe(false)
+  })
+})
+
+describe('email names', () => {
+  it('follows the heading, then the subject, unless a name was given', () => {
+    const email = newEmail()
+    email.subject = 'Test Scheduled Email'
+    email.content.title = ''
+    expect(emailName(email)).toBe('Test Scheduled Email')
+    email.content.title = 'Test Email'
+    expect(emailName(email)).toBe('Test Email')
+    expect(emailName({ ...email, name: 'New Year Service – January 1' })).toBe('New Year Service – January 1')
   })
 })

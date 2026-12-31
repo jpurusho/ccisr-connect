@@ -29,6 +29,7 @@ import {
   type EmailTemplate,
   type EmailWithSends,
   type SmartContext,
+  emailName,
 } from "@/lib/emails/service"
 
 type TemplateRow = EmailTemplate & { is_active: boolean }
@@ -163,11 +164,11 @@ export default function EmailsPage() {
   async function handleRemove(email: EmailWithSends) {
     const scheduled = email.sends.filter(isWaiting).length
     const warning = scheduled ? ` ${scheduled} scheduled send(s) will be cancelled.` : ""
-    if (!confirm(`Remove "${email.name}"?${warning} Anything already sent stays in history.`)) return
+    if (!confirm(`Remove "${emailName(email)}"?${warning} Anything already sent stays in history.`)) return
     try {
       const outcome = await removeEmail(createClient(), email)
       toast.success(outcome === "archived" ? "Archived" : "Deleted")
-      logAudit(`email_${outcome}`, "composed_instances", email.id, { name: email.name })
+      logAudit(`email_${outcome}`, "composed_instances", email.id, { name: emailName(email) })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not remove")
     }
@@ -223,7 +224,7 @@ export default function EmailsPage() {
                     <button type="button" onClick={() => setEditing(email)} className="flex min-h-[44px] w-full min-w-0 items-center gap-3 text-left sm:w-auto sm:flex-1">
                       <Mail className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{email.name}</span>
+                        <span className="block truncate font-medium">{emailName(email)}</span>
                         <span className="block truncate text-xs text-muted-foreground">
                           {[
                             email.meta.eventDate && `Event ${format(new Date(`${email.meta.eventDate}T00:00:00`), "MMM d")}`,
@@ -244,7 +245,7 @@ export default function EmailsPage() {
                       Use again
                     </Button>
                     {email.isActive && (
-                      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${email.name}`} onClick={() => handleRemove(email)}>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${emailName(email)}`} onClick={() => handleRemove(email)}>
                         <Trash2 className="size-3.5 text-muted-foreground" />
                       </Button>
                     )}
