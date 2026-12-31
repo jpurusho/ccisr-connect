@@ -11,7 +11,8 @@ export function sendAtFor(date: string): Date {
 }
 
 export function composeSubject(label: string | null | undefined, subject: string): string {
-  const prefix = label?.trim()
+  // "Reminder:" and "Reminder" both give "Reminder: subject"
+  const prefix = label?.trim().replace(/[\s:]+$/, "")
   return prefix ? `${prefix}: ${subject}` : subject
 }
 
@@ -40,6 +41,14 @@ const WAITING = new Set(["pending", "previewed", "approved"])
 
 export function isWaiting(send: { status: string }): boolean {
   return WAITING.has(send.status)
+}
+
+/**
+ * True when a scheduled send should have gone out by now: the daily job has run
+ * (14:55 UTC, up to an hour late) and the row is still waiting.
+ */
+export function isOverdue(scheduledAt: string | null | undefined, now: Date = new Date()): boolean {
+  return !!scheduledAt && now.getTime() - new Date(scheduledAt).getTime() > 2 * 60 * 60 * 1000
 }
 
 export type EmailState = "draft" | "scheduled" | "sent" | "past" | "archived"

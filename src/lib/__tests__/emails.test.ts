@@ -2,7 +2,7 @@ import { createEmailHref, fillEventDetails, loadEventDetails } from '../emails/e
 import { describe, expect, it } from "vitest"
 import { fakeDb } from "@/test/fake-db"
 import { buildEmailHtml, contentFromTemplate } from "@/lib/emails/content"
-import { composeSubject, dispatchCalendarDate, emailState, scheduleError, sendAtFor } from "@/lib/emails/schedule"
+import { composeSubject, dispatchCalendarDate, emailState, scheduleError, sendAtFor, isOverdue } from "@/lib/emails/schedule"
 import {
   cancelSend,
   duplicateEmail,
@@ -243,5 +243,20 @@ describe('weekly emails from the calendar', () => {
 
   it('links to one date of one event', () => {
     expect(createEmailHref({ eventId: 'e1', date: '2027-01-08' })).toBe('/emails?eventId=e1&date=2027-01-08')
+  })
+})
+
+describe('scheduled send safeguards', () => {
+  it('never doubles the colon after a subject label', () => {
+    expect(composeSubject('Reminder:', 'New Year Service')).toBe('Reminder: New Year Service')
+    expect(composeSubject('Reminder : ', 'New Year Service')).toBe('Reminder: New Year Service')
+    expect(composeSubject(':', 'New Year Service')).toBe('New Year Service')
+  })
+
+  it('calls a send overdue only after the daily job has had its chance', () => {
+    const due = '2026-12-31T14:00:00Z'
+    expect(isOverdue(due, new Date('2026-12-31T15:30:00Z'))).toBe(false)
+    expect(isOverdue(due, new Date('2026-12-31T16:30:00Z'))).toBe(true)
+    expect(isOverdue(null, new Date())).toBe(false)
   })
 })

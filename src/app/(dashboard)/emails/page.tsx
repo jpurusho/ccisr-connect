@@ -18,7 +18,7 @@ import { createClient } from "@/lib/supabase/client"
 import { eventKey, loadEventDetails } from "@/lib/emails/event-details"
 import { logAudit } from "@/lib/audit"
 import { getWeekDays } from "@/lib/dashboard-types"
-import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
+import { emailState, isWaiting, type EmailState, isOverdue } from "@/lib/emails/schedule"
 import {
   duplicateEmail,
   listEmails,
@@ -217,6 +217,7 @@ export default function EmailsPage() {
                 const next = email.sends.find(isWaiting)
                 const last = [...email.sends].reverse().find((s) => s.status === "sent")
                 const failed = email.sends.some((s) => s.status === "failed")
+                const overdue = next?.status === "approved" && isOverdue(next.scheduled_at)
                 return (
                   <div key={email.id} className="flex flex-wrap items-center justify-end gap-2 rounded-xl border p-3">
                     <button type="button" onClick={() => setEditing(email)} className="flex min-h-[44px] w-full min-w-0 items-center gap-3 text-left sm:w-auto sm:flex-1">
@@ -226,11 +227,16 @@ export default function EmailsPage() {
                         <span className="block truncate text-xs text-muted-foreground">
                           {[
                             email.meta.eventDate && `Event ${format(new Date(`${email.meta.eventDate}T00:00:00`), "MMM d")}`,
-                            next?.scheduled_at && `Next send ${format(new Date(next.scheduled_at), "EEE, MMM d")}`,
+                            !overdue && next?.scheduled_at && `Next send ${format(new Date(next.scheduled_at), "EEE, MMM d")}`,
                             last?.sent_at && `Last sent ${format(new Date(last.sent_at), "MMM d")}`,
                             failed && "A send failed",
-                          ].filter(Boolean).join(" · ") || "Not sent yet"}
+                          ].filter(Boolean).join(" · ") || (overdue ? "" : "Not sent yet")}
                         </span>
+                        {overdue && next?.scheduled_at && (
+                          <span className="block text-xs font-medium text-destructive">
+                            Not sent, was due {format(new Date(next.scheduled_at), "EEE, MMM d")}. Send it from Dispatch.
+                          </span>
+                        )}
                       </span>
                     </button>
                     <Button variant="ghost" size="sm" onClick={() => setEditing(duplicateEmail(email))}>

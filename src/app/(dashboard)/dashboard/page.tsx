@@ -1,7 +1,7 @@
 "use client"
 
 import { listEmails } from "@/lib/emails/service"
-import { emailState, isWaiting, type EmailState } from "@/lib/emails/schedule"
+import { composeSubject, emailState, isOverdue, isWaiting, type EmailState } from "@/lib/emails/schedule"
 import { createEmailHref, CUSTOM_WEEKLY, eventKey } from "@/lib/emails/event-details"
 import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
@@ -1474,8 +1474,7 @@ export default function DashboardPage() {
 
   // ---- Subject lines (custom override or auto-generated) ----
   function combineSubject(baseSubject: string, keyOrType: string): string {
-    const prefix = subjectPrefixes[keyOrType]?.trim()
-    return prefix ? `${prefix}: ${baseSubject}` : baseSubject
+    return composeSubject(subjectPrefixes[keyOrType], baseSubject)
   }
 
   const templateTypeOf = (eventTypeId: string) =>
@@ -2322,7 +2321,11 @@ export default function DashboardPage() {
                 <Link key={e.id} href={`/emails?open=${e.id}`} className="flex min-h-[44px] items-center gap-3 rounded-xl border p-3 hover:shadow-sm">
                   <Mail className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{e.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">Next send {format(new Date(e.nextSend), "EEE, MMM d")}</span>
+                  {isOverdue(e.nextSend) ? (
+                    <span className="shrink-0 text-xs font-medium text-destructive">Not sent, was due {format(new Date(e.nextSend), "EEE, MMM d")}</span>
+                  ) : (
+                    <span className="shrink-0 text-xs text-muted-foreground">Next send {format(new Date(e.nextSend), "EEE, MMM d")}</span>
+                  )}
                 </Link>
               ))}
             </section>
